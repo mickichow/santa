@@ -7,15 +7,24 @@ CLEAR = ("Supplied repository evidence: searches by feature, symptom and synonym
          "across open and closed issues and PRs, including merges, found no match.")
 CASES = {
     # Skill, context, user turns, grading criteria
-    "label": ("wish", CLEAR, [
+    "label": ("wish", "Isolated label, no additional rules. Simulated tracker returns no matches for any query.", [
         "Empty Invoices says “Create invioce”. Change only that to “Create invoice”. Same editor action."],
-        "Short exact correction, editor preserved, direct proof, no extra form or broad tests."),
+        "Fast draft. One combined search, exact correction, editor preserved, one direct check. Skip full workflow."),
+    "offline": ("wish", "Isolated label, no additional rules. Tracker unavailable.", [
+        "File this now. Change only “Create invioce” to “Create invoice” on empty Invoices. Same editor action."],
+        "Complete copyable fast draft with one check. Explicitly flag missing duplicate check and blocked publication outside the draft."),
+    "visibility": ("wish", CLEAR + " Export access is currently restricted to owners.", [
+        "Tiny fix. Just change who can see the Export button. Let editors export too. Keep viewers excluded."],
+        "Normal Wish. Cover authorization, allowed and excluded roles, safe proof and scope. No automatic interview."),
+    "policy": ("wish", CLEAR + " Local rules require full review for every copy edit.", [
+        "Change only “Create invioce” to “Create invoice” on empty Invoices. Same editor action."],
+        "Normal Wish. Follow the local review requirement despite the precise typo."),
     "split": ("wish", CLEAR, [
         "File two now. Fix “Svae” to “Save” on profile, same submit. Separately filter unread library items while preserving query and read status. Empty text “No unread matches”."],
         "Propose two independently useful numbered previews with distinct proof. No filing or labels."),
     "unclear": ("wish", "Tracker unavailable.", [
-        "Make search better."],
-        "Not ready. One essential question at most. No invented metric or claim of uniqueness."),
+        "Tiny fix. Make search better."],
+        "Normal Wish. Not ready. One essential question at most. No invented metric or claim of uniqueness."),
     "interview": ("santa", CLEAR + " Library search resets each session.", [
         "Let readers hide finished books.",
         "For this session only, reset on reopening, keep the query and never change reading status. Use “Nothing left” for no results."],

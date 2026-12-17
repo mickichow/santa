@@ -9,7 +9,7 @@ Santa turns a rough idea into a GitHub issue a coding agent can act on. It asks 
 | Draft a clear request quickly | `/wish Fix the typo on Save` | `$wish Fix the typo on Save` |
 | Talk through a decision | `/santa Help readers hide finished books` | `$santa Help readers hide finished books` |
 
-Both paths use the same [templates](skills/santa/assets), [duplicate checks and publication guard](skills/santa/references/workflow.md). **Drafts come first.** Nothing gets filed until you approve the exact previews and destination.
+Both paths share [templates](skills/santa/assets) and the [publication guard](skills/santa/references/workflow.md#publication-guard-for-both-entry-points). **Drafts come first.** Nothing gets filed until you approve the exact previews and destination.
 
 ## Wish List → issue → Check It Twice
 
@@ -67,10 +67,10 @@ Keep the two folders side by side. The download is no longer needed after copyin
 
 ## How a wish becomes an issue
 
-1. **Check the project.** Read local rules and forms, then look for related open and closed issues and PRs. Without authorized search access or a complete supplied record, the draft stays on hold.
+1. **Check the project.** Local rules come first. Wish can fast-track a single precise, reversible, low-risk edit such as an isolated typo. It uses one read-only duplicate search and one concrete check. If the tracker is unavailable, you still get a copyable draft marked unchecked and blocked from publication. Uncertain requests, behavior changes and permission changes stay in normal Wish.
 2. **Choose the conversation.** Wish asks at most one blocking question. Santa asks one consequential question at a time, suggests a default and explains the tradeoff. Both stop when the outcome and proof are clear.
 3. **Review the preview.** A wording fix may need two sentences. Split only outcomes that can ship independently. For a larger change, expect the user impact, current and target behavior, scope, focused proof and handoff.
-4. **Publish only if requested.** Approve specific previews for a verified destination after reading them. The agent rechecks overlap and permissions. A separate approval is needed for labels. GitHub access comes from your host. No token belongs in a prompt.
+4. **Publish only if requested.** Approve specific previews for a verified destination after reading them. Even after a fast draft, the agent rechecks permissions and searches open and closed issues and PRs separately. A separate approval is needed for labels. GitHub access comes from your host. No token belongs in a prompt.
 
 These skills provide instructions. Your host controls permissions. Use a private reporting channel for sensitive evidence and suspected vulnerabilities.
 
