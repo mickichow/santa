@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title">
+<title id="title">Santa with a pair of check marks for eyes</title>
+<rect width="256" height="256" rx="60" fill="#103d35"/>
+<g>
+  <path fill="#fff3dc" d="M41 113h168v53c0 38-47 62-84 73-36-11-84-35-84-73z"/>
+  <path fill="#ffbb91" d="M57 115h136v29c0 23-25 43-68 43s-68-20-68-43z"/>
+  <path fill="#ee493e" d="M43 103C57 47 99 19 158 24c36 3 62 25 68 61l-36-12 17 30z"/>
+  <path fill="#b92332" d="M207 103l-17-30-13-7-8 37z"/>
+  <circle cx="224" cy="85" r="20" fill="#fff3dc"/>
+  <rect x="30" y="92" width="188" height="34" rx="17" fill="#fff3dc"/>
+  <path d="m75 143 11 10 18-21m41 11 11 10 18-21" fill="none" stroke="#103d35" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <path fill="#103d35" d="M105 177h40c-5 25-35 25-40 0"/>
+  <path fill="#fff3dc" d="M125 167c-32-14-34 7-60 1 11 20 39 28 60 10 21 18 49 10 60-10-26 6-28-15-60-1"/>
+  <ellipse cx="125" cy="162" rx="16" ry="12" fill="#e84437"/>
+</g>
+</svg>

@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="348" viewBox="0 0 1280 348" role="img" aria-labelledby="title desc">
+<title id="title">Santa</title>
+<desc id="desc">Santa with check marks for eyes beside a snowy forest. Turn rough ideas into issues agents can prove done.</desc>
+<defs>
+  <path id="star" d="M0-16Q2-2 14 0 2 2 0 16-2 2-14 0-2-2 0-16" fill="#ffda75"/>
+  <path id="tree" d="M0 0l-30 65h12l-26 52h18l-32 58H58l-32-58h18L18 65h12Z"/>
+</defs>
+<rect width="1280" height="348" fill="#103d35"/>
+<circle cx="1115" cy="128" r="75" fill="#ffda75"/>
+<path d="M0 308Q130 258 350 315T814 298Q996 180 1280 223V348H0Z" fill="#216052"/>
+<g fill="#216052">
+  <use href="#tree" transform="translate(1180 92) scale(.91)"/>
+  <use href="#tree" transform="translate(1004 132) scale(.72)"/>
+  <use href="#tree" transform="translate(1235 144) scale(.53)"/>
+</g>
+<g fill="#0b302b">
+  <use href="#tree" transform="translate(1087 111) scale(1.25)"/>
+  <use href="#tree" transform="translate(1191 166) scale(1.05)"/>
+  <use href="#tree" transform="translate(987 207) scale(.75)"/>
+  <path d="M0 329Q200 289 371 328T800 326Q1160 250 1280 302V348H0Z"/>
+</g>
+<g transform="translate(66 37) scale(1.04)"><g>
+  <path fill="#fff3dc" d="M41 113h168v53c0 38-47 62-84 73-36-11-84-35-84-73z"/>
+  <path fill="#ffbb91" d="M57 115h136v29c0 23-25 43-68 43s-68-20-68-43z"/>
+  <path fill="#ee493e" d="M43 103C57 47 99 19 158 24c36 3 62 25 68 61l-36-12 17 30z"/>
+  <path fill="#b92332" d="M207 103l-17-30-13-7-8 37z"/>
+  <circle cx="224" cy="85" r="20" fill="#fff3dc"/>
+  <rect x="30" y="92" width="188" height="34" rx="17" fill="#fff3dc"/>
+  <path d="m75 143 11 10 18-21m41 11 11 10 18-21" fill="none" stroke="#103d35" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <path fill="#103d35" d="M105 177h40c-5 25-35 25-40 0"/>
+  <path fill="#fff3dc" d="M125 167c-32-14-34 7-60 1 11 20 39 28 60 10 21 18 49 10 60-10-26 6-28-15-60-1"/>
+  <ellipse cx="125" cy="162" rx="16" ry="12" fill="#e84437"/>
+</g></g>
+<g fill="#fff3dc">
+  <text x="372" y="184" font-family="Georgia,DejaVu Serif,serif" font-weight="bold" font-size="150" letter-spacing="-6">Santa</text>
+  <text x="379" y="244" font-family="Arial,Helvetica,sans-serif" font-size="29" font-weight="bold">Turn rough ideas into issues</text>
+  <text x="379" y="280" font-family="Arial,Helvetica,sans-serif" font-size="29" font-weight="bold">agents can prove done.</text>
+  <circle cx="52" cy="144" r="4"/><circle cx="256" cy="35" r="4"/><circle cx="340" cy="221" r="4"/>
+  <circle cx="907" cy="143" r="5"/><circle cx="1226" cy="60" r="4"/><circle cx="814" cy="39" r="4"/>
+  <circle cx="845" cy="242" r="3"/><circle cx="973" cy="75" r="3"/><circle cx="949" cy="204" r="3"/>
+</g>
+<use href="#star" transform="translate(95 70) scale(.9)"/>
+<use href="#star" transform="translate(332 76) scale(.6)"/>
+<use href="#star" transform="translate(851 89) scale(1.3)"/>
+<use href="#star" transform="translate(1012 43) scale(.65)"/>
+<use href="#star" transform="translate(302 251) scale(.82)"/>
+</svg>

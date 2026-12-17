@@ -1,0 +1,4 @@
+interface:
+  display_name: "Santa"
+  short_description: "Clarify an idea or review issue evidence"
+  default_prompt: "Use $santa to clarify this idea and draft a verifiable GitHub issue."

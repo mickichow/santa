@@ -1,0 +1,4 @@
+interface:
+  display_name: "Wish"
+  short_description: "Draft a focused GitHub issue from a rough idea"
+  default_prompt: "Use $wish to draft a compact GitHub issue from this request."
