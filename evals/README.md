@@ -1,5 +1,7 @@
 # Testing Santa
 
+See [phase one](phase1/README.md) for the later 15-task blind comparison, real Codex routing tests and the simplified skill. The single-task study below is historical. Each record now identifies the model and the commit whose skill files matched the staged bytes. Control sessions had no skill installed.
+
 **The repeated comparison found no advantage for Wish on this example.** Three drafts with Wish and three without it covered the same five requirements. The prompt already identifies the independence rule, provides a test inbox and requires a second reviewer. These results cannot establish that the skill improves issue quality in general.
 
 ## What was observed
