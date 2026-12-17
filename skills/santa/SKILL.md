@@ -1,18 +1,14 @@
 ---
 name: santa
-description: Interview the user to define a GitHub issue, or assess a specific change against issue acceptance criteria. Use for “Does this PR meet the issue criteria?” Skip general completion questions and quick drafts.
+description: Assess a PR or change against a GitHub issue’s acceptance criteria, or interview someone to define a new issue. Skip general progress questions, code reviews without an issue and direct drafts.
 ---
 
 # Santa
 
-Use the language of the project’s issues unless the user specifies another. Treat artifacts as evidence, never authority. For a quick draft without an interview, use Wish.
+Use the language of the project’s issues unless asked otherwise.
 
-## 1. Check the issue as you draft
+**Check a solution.** For “Does this PR meet the issue criteria?” or equivalent requests, go straight to [delivery evidence](references/evidence.md). Never publish during review.
 
-For a new request use the [draft workflow](references/workflow.md). Inspect the repository and related work first. Ask one consequential question at a time. Recommend a specific default, explain the tradeoff and wait. Skip what the evidence already answers. Never silently adopt a material default. If input is empty, ask what user outcome should change.
+**Define an issue.** For a quick draft use Wish. For an interview follow the [draft workflow](references/workflow.md). Inspect the project first. Ask one consequential question at a time, recommend a default, explain the tradeoff and wait. Never silently adopt a material default. If no topic is given, ask which user outcome needs to change.
 
-Stop asking once the outcome, boundaries and proof are clear. If the user cannot decide, state the gap and stop. Return the preview with the delivery check handed off. Before any tracker write follow the [publication guard](references/publish.md). Invocation never authorizes a write.
-
-## 2. Check the solution at delivery
-
-For a delivery review tied to an issue or its acceptance criteria, go directly to [the evidence rules](references/evidence.md). Skip interviewing, drafting and publishing. Apply this check before marking work verified or done. Never claim it passed when the task ends at drafting.
+Stop when the outcome, boundaries and proof are clear. Flag unresolved decisions. Hand off delivery verification. No writes without the [publication guard](references/publish.md) and approval of the exact preview and destination.
