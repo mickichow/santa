@@ -9,13 +9,13 @@ Turn a rough request into a GitHub issue a coding agent can act on. **Check It T
 | Draft a precise change | `/wish Change “Svae” to “Save” on Profile only` | `$wish Change “Svae” to “Save” on Profile only` |
 | Talk through a decision | `/santa Help readers hide finished books` | `$santa Help readers hide finished books` |
 
-Install either skill or both. Use the repository’s language by default or request another. Approved labels stay verbatim.
+Install either skill or both. By default, drafts use the language of the project’s issues. You can request another. Approved labels stay verbatim.
 
 ## 1. Check the issue
 
 **Wish List** · “When I mute weekly summaries, delivery alerts stop too. The screen looks right.”
 
-Wish first decides whether one direct check will do. An isolated, reversible typo can take the fast path with minimal context and one scoped overlap check. Use a combined search only when the tool covers both issues and PRs. Otherwise search each separately, in parallel when available. This request changes behavior, so Wish stays in its normal workflow. Wish asks at most one blocking question. Santa can interview you one decision at a time, recommending a default and explaining its cost.
+A Save message can hide a bad write. The issue needs to say which setting changes and which one must stay on. Wish drafts directly and asks at most one blocking question. Santa works through open decisions with you one at a time. An isolated typo takes a shorter path.
 
 **Issue preview**
 
@@ -33,7 +33,7 @@ Before calling the draft ready, confirm the scope, target, protected behavior an
 
 ## 2. Check the solution
 
-Ask **“Does this PR meet the issue criteria?”** with the issue and candidate. Either skill can handle this. No extra command is needed. The [evidence rules](skills/santa/references/evidence.md) apply before Santa calls delivery verified or done.
+Ask **“Does this PR meet the issue criteria?”** with the issue and candidate. Santa handles this comparison. If only Wish is installed, invoke it explicitly with the issue and the candidate. A general progress question does not request an issue review. The [evidence rules](skills/santa/references/evidence.md) apply before Santa calls delivery verified or done.
 
 | Criterion | Status | Fictional evidence |
 | --- | --- | --- |
@@ -41,7 +41,7 @@ Ask **“Does this PR meet the issue criteria?”** with the issue and candidate
 | Alerts stay enabled | **Failed** | [The same report](docs/evidence.md#settings-readback) says alerts also turned off. |
 | Only alerts arrive | **Not checked** | [Coverage](docs/evidence.md#coverage) shows no inbox test. |
 
-The solution fails a business rule even though CI passed. A screenshot cannot prove persistence. **Verified** requires independent confirmation for the requested revision and scope. High-risk work also needs a fresh reviewer. A typo can be confirmed directly. Implementation, merge and live verification are distinct. Santa’s assessment never approves or blocks a GitHub merge.
+The solution fails a business rule even though CI passed. A screenshot cannot prove persistence. **Verified** requires independent confirmation for the requested revision and scope. The implementer’s own positive checks are **Supplied**. For a typo, a non-author can confirm the result directly. High-risk work requires a fresh reviewer. Implementation, merge and live verification are distinct. Santa’s assessment never approves or blocks a GitHub merge.
 
 ## Posting to GitHub
 
@@ -79,5 +79,5 @@ Discovery was checked on macOS in isolated project and user directories for both
 
 ## Explore
 
-- [Quick draft, interview and split examples](docs/usage.md) · [Worked issues](docs/examples.md) · [Markdown templates](skills/santa/assets)
+- [Quick draft, interview and split examples](docs/usage.md) · [Worked issues](docs/examples.md) · [Issue formats](skills/santa/references/workflow.md#compose-and-check)
 - [Offline evaluations](evals/README.md) · [Credits and sources](docs/sources.md) · [Logo](art/logo.svg) · [MIT License](LICENSE)

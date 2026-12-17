@@ -89,7 +89,7 @@ def main():
         paths = ["docs/evidence.md", "skills/santa/references/workflow.md",
                  "skills/santa/references/evidence.md"]
         paths += [f"skills/{name}/SKILL.md" for name in ("wish", "santa")]
-        paths += [f"skills/santa/assets/{name}.md" for name in ("small-fix", "feature", "bug", "spike")]
+        paths += [f"skills/{name}/references/publish.md" for name in ("wish", "santa")]
         for path in paths:
             if not (ROOT / path).read_text(encoding="utf-8").strip():
                 parser.error(f"Empty resource {path}")
