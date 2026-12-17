@@ -68,4 +68,4 @@ All reports, environments and search results are fictional. For the first four, 
 
 **Suggested addition** — A user reported slow History export. Check the affected version against the timeout change, then measure the same export workload before and after the change in a safe environment.
 
-**One question** — Which export mode, version, environment and row count showed the delay, how long did it take and what time would be acceptable?
+**One question** — What completion time would make this export usable?

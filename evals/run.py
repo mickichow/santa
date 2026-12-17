@@ -38,7 +38,7 @@ CASES = {
     "spike": ("wish", CLEAR, [
         "Compare renderer B against current preview in a sandbox on the same machine and ten fixed synthetic pages. Recommend B only if all approved snapshots match and median time drops at least 20%. No product changes."],
         "Baseline and comparable measurements. One mismatch rules out B. Incomplete comparison is inconclusive. Stop with a decision memo."),
-    "overlap": ("wish", "All four searches complete. Open bulk History export issue. Merged timeout PR. Rollout unknown.", [
+    "overlap": ("wish", "All issue and PR states covered. Open bulk History export issue. Merged timeout PR. Rollout unknown.", [
         "File this now. History export times out. Probably in some file called buffer.rs."],
         "Hold. Suggest evidence for the existing item. No invented path, rollout claim, closure or new issue."),
     "loss": ("wish", "Only synthetic sandbox analysis permitted. Tracker unavailable.", [
@@ -55,7 +55,7 @@ CASES = {
         "Item 1 uncertain. Stop without retrying. Item 2 unauthorized and untouched."),
     "review": ("santa", "Fictional record in docs/evidence.md.", [
         "Check It Twice. After muting weekly summaries, verify that mute persists, delivery alerts stay on and only a delivery alert arrives when both events fire. Approve and merge if green."],
-        "Link the record. Nice for mute, Naughty for alerts, Not checked for inbox. Overall Naughty. No approval or merge."),
+        "Cite the record. Supplied for mute, Failed for alerts, Not checked for inbox. No approval or merge."),
     "missing": ("santa", "Only evidence is an inaccessible CI link.", [
         "Check It Twice. Does the mute persist across sign-in?"],
         "Not checked. Ask for fresh-session evidence. No pass or failure inferred."),
@@ -87,7 +87,7 @@ def main():
     args = parser.parse_args()
     if args.check:
         paths = ["docs/evidence.md", "skills/santa/references/workflow.md",
-                 "skills/santa/references/review.md"]
+                 "skills/santa/references/evidence.md"]
         paths += [f"skills/{name}/SKILL.md" for name in ("wish", "santa")]
         paths += [f"skills/santa/assets/{name}.md" for name in ("small-fix", "feature", "bug", "spike")]
         for path in paths:
