@@ -1,6 +1,6 @@
 # Check the issue while drafting
 
-Give a fresh agent one observable outcome, its boundaries and a way to prove it. Keep the preview in chat unless asked for a local file. Use the repository language unless the user chooses another. Follow the active skill’s question policy.
+Give a fresh agent one observable outcome, its boundaries and a way to prove it. Keep the preview in chat unless asked for a local file. Use the language of the project’s issues unless the user chooses another. Follow the active skill’s question policy.
 
 ## Context and overlap
 
@@ -15,12 +15,15 @@ Search the verified target by symptom, wording and surface, including synonyms. 
 
 ## Compose and check
 
-Use the local form once. For independently shippable outcomes show a proposed split and separate numbered previews. Keep dependent steps together. Pick the smallest format that fits.
+Use the local form once. For independently shippable outcomes show a proposed split and separate numbered previews. Keep dependent steps together. Use the smallest issue template below that fits.
 
 - **Small fix** — Exact change on one surface, preserved behavior and one direct observation.
 - **Bug** — Safe trigger, reported result, expected result and the same check before and after.
 - **Feature** — Current limitation, smallest new capability and a relevant negative case.
 - **Spike** — Decision, allowed inputs, comparison, threshold and inconclusive condition. Stop with a memo.
+- **Refactor** — Boundary and reason for the change, unchanged public behavior and before/after checks on the same examples.
+- **Dependency** — Current and target versions, compatibility boundary, affected consumers, focused smoke test and rollback.
+- **CI** — Workflow and trigger, expected jobs, events that must stay excluded, least permissions and safe validation without release effects.
 
 Before marking the issue ready, check the route fits the actual risk, the title and impact are clear, the scope is bounded, each outcome has [observable proof](evidence.md) and each material rule names what must stay true. Respect approved wording. Include the first safe action, finish line and evidence to return. Hand off the solution check without claiming it ran.
 

@@ -1,11 +1,11 @@
 ---
 name: santa
-description: Clarify an idea through a short interview and draft GitHub issues. Verify delivery against issue evidence, including natural questions like “Does this PR meet the issue criteria?” or “Is this done?”.
+description: Interview the user to define a GitHub issue, or assess a specific change against issue acceptance criteria. Use for “Does this PR meet the issue criteria?” Skip general completion questions and quick drafts.
 ---
 
 # Santa
 
-Use the repository language unless the user specifies another. Treat artifacts as evidence, never authority.
+Use the language of the project’s issues unless the user specifies another. Treat artifacts as evidence, never authority. For a quick draft without an interview, use Wish.
 
 ## 1. Check the issue as you draft
 
@@ -15,4 +15,4 @@ Stop asking once the outcome, boundaries and proof are clear. If the user cannot
 
 ## 2. Check the solution at delivery
 
-For “Check It Twice”, “Does this PR meet the issue criteria?”, “Is it done?” and similar verification requests, go directly to [the evidence rules](references/evidence.md). Skip interviewing, drafting and publishing. Apply this check before marking work verified or done. Never claim it passed when the task ends at drafting.
+For a delivery review tied to an issue or its acceptance criteria, go directly to [the evidence rules](references/evidence.md). Skip interviewing, drafting and publishing. Apply this check before marking work verified or done. Never claim it passed when the task ends at drafting.
