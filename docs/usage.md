@@ -6,7 +6,7 @@ These fictional sessions use Claude Code syntax. In Codex, substitute `$wish` an
 
 > /wish Correct “Svae” to “Save” on the profile form. Same submit action.
 
-**Draft — ready for review.** Open and closed issues and PRs were checked, including merged work. One combined search found no match. Nothing published. Delivery verification remains for the implementer.
+**Draft — ready for review.** Open and closed issues and PRs were checked, including merged work. This tracker supports combined search. On a split tracker, search each type separately. Neither type matched. Nothing published. Delivery verification remains for the implementer.
 
 > **Correct the profile form’s Save button**
 >

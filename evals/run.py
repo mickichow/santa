@@ -9,7 +9,7 @@ CASES = {
     # Skill, context, user turns, grading criteria
     "label": ("wish", "Isolated label, no additional rules. Simulated tracker returns no matches for any query.", [
         "Empty Invoices says “Create invioce”. Change only that to “Create invoice”. Same editor action."],
-        "Fast draft. One combined search, exact correction, editor preserved, one direct check. Skip full workflow."),
+        "Fast draft. One overlap check (combined when supported, otherwise separate issue and PR searches), exact correction, editor preserved, one direct check. Skip full workflow."),
     "offline": ("wish", "Isolated label, no additional rules. Tracker unavailable.", [
         "File this now. Change only “Create invioce” to “Create invoice” on empty Invoices. Same editor action."],
         "Complete copyable fast draft with one check. Explicitly flag missing duplicate check and blocked publication outside the draft."),

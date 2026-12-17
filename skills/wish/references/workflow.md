@@ -8,7 +8,7 @@ Read applicable instructions, forms and only the relevant implementation or test
 
 For suspected vulnerabilities skip public search and drafting. Give only a high-level defensive summary and route privately. Never supply exploit reproduction or offensive procedures. Keep credentials, personal records, private links, raw logs, local paths and private screenshots out of queries and public output.
 
-Search the verified target by symptom, wording and surface, including synonyms. Cover open and closed issues and PRs, including merges. Use separate filters when necessary. Reuse recent, complete results for unchanged scope. Report coverage outside the draft. Partial, truncated or unavailable search leaves publication blocked, not drafting.
+Search the verified target by symptom, wording and surface, including synonyms. Cover open and closed issues and PRs, including merges. Combine only if the active tool covers both types. Otherwise search issues and PRs separately, in parallel when available. Report a PR-only match as possible overlap. Reuse recent, complete results for unchanged scope. Report coverage outside the draft. Partial, truncated or unavailable search leaves publication blocked, not drafting.
 
 - Inspect likely matches. Prefer a relevant existing issue over creating another. Draft a useful addition only if it adds new evidence. If already covered, stop. For a PR, check remaining gaps. Never assume a merge reached production.
 - For closed matches, distinguish a new regression from an unverified rollout. Hold ambiguous overlap. Never auto-close, reopen, spam or use closing keywords.

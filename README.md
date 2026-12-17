@@ -15,7 +15,7 @@ Install either skill or both. Use the repository’s language by default or requ
 
 **Wish List** · “When I mute weekly summaries, delivery alerts stop too. The screen looks right.”
 
-Wish first decides whether one direct check will do. An isolated, reversible typo can take the fast path with minimal context and one scoped duplicate search. This request changes behavior, so Wish stays in its normal workflow. Wish asks at most one blocking question. Santa can interview you one decision at a time, recommending a default and explaining its cost.
+Wish first decides whether one direct check will do. An isolated, reversible typo can take the fast path with minimal context and one scoped overlap check. Use a combined search only when the tool covers both issues and PRs. Otherwise search each separately, in parallel when available. This request changes behavior, so Wish stays in its normal workflow. Wish asks at most one blocking question. Santa can interview you one decision at a time, recommending a default and explaining its cost.
 
 **Issue preview**
 
@@ -45,7 +45,7 @@ The solution fails a business rule even though CI passed. A screenshot cannot pr
 
 ## Posting to GitHub
 
-A copyable draft and permission to post are separate. A missing or truncated tracker search leaves the draft usable and posting on hold. Reuse a complete recent search across issues and PRs when nothing material changed. Prefer a useful addition to an existing issue over a duplicate.
+A copyable draft and permission to post are separate. Missing or truncated coverage of either issues or PRs leaves the draft usable and posting on hold. Mark incomplete coverage as partial. Flag possible overlap even if only a PR matches. Reuse recent complete coverage when nothing material changed. Prefer a useful addition to an existing issue over a duplicate.
 
 Approve the exact preview and destination after review. A comment requires its own approval for the specific issue and text. [The publication guard](skills/santa/references/publish.md) applies across tools. For drafting, use read-only host permissions. For posting, require host confirmation for writes on **every** enabled route, including CLI, API and MCP. A shell hook alone cannot enforce this. Keep sensitive evidence private.
 
