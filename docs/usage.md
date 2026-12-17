@@ -6,7 +6,7 @@ These fictional sessions use Claude Code syntax. In Codex, substitute `$wish` an
 
 > /wish Correct “Svae” to “Save” on the profile form. Same submit action.
 
-**Draft — ready for review.** Open and closed issues and PRs were checked, including merged work. No match. Nothing published.
+**Draft — ready for review.** Open and closed issues and PRs were checked, including merged work. This tracker supports combined search. On a split tracker, search each type separately. Neither type matched. Nothing published. Delivery verification remains for the implementer.
 
 > **Correct the profile form’s Save button**
 >
@@ -36,7 +36,7 @@ The agent checks the library and finds that the existing search resets each sess
 
 > /wish Fix the profile typo and add the library filter from the interview.
 
-**Proposed split** — The label and filter can ship independently. Preview 1 covers only the button and its action. Preview 2 covers the filter, query and reset. Show both full previews as above, with the verified destination and visibility. Approval for preview 1 covers only the label. A new matching PR during the final check puts that preview on hold.
+**Proposed split** — The label and filter can ship independently. Preview 1 covers only the button and its action. Preview 2 covers the filter, query and reset. Show both full previews as above, with the verified destination and visibility. Approval for preview 1 covers only the label. If the tracker has changed, refresh the search. A new matching PR puts that preview on hold.
 
 ## Unclear outcome
 

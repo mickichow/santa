@@ -2,18 +2,20 @@
 
 # Santa
 
-Santa turns a rough idea into a GitHub issue a coding agent can act on. It asks what should change, what must stay true and how to prove both.
+Turn a rough request into a GitHub issue a coding agent can act on. **Check It Twice** means checking the issue as you write it and checking the solution when it comes back.
 
 | Start here | Claude Code | Codex |
 | --- | --- | --- |
-| Draft a clear request quickly | `/wish Fix the typo on Save` | `$wish Fix the typo on Save` |
+| Draft a precise change | `/wish Change “Svae” to “Save” on Profile only` | `$wish Change “Svae” to “Save” on Profile only` |
 | Talk through a decision | `/santa Help readers hide finished books` | `$santa Help readers hide finished books` |
 
-Both paths use the same [templates](skills/santa/assets), [duplicate checks and publication guard](skills/santa/references/workflow.md). **Drafts come first.** Nothing gets filed until you approve the exact previews and destination.
+Install either skill or both. Use the repository’s language by default or request another. Approved labels stay verbatim.
 
-## Wish List → issue → Check It Twice
+## 1. Check the issue
 
 **Wish List** · “When I mute weekly summaries, delivery alerts stop too. The screen looks right.”
+
+Wish first decides whether one direct check will do. An isolated, reversible typo can take the fast path with minimal context and one scoped overlap check. Use a combined search only when the tool covers both issues and PRs. Otherwise search each separately, in parallel when available. This request changes behavior, so Wish stays in its normal workflow. Wish asks at most one blocking question. Santa can interview you one decision at a time, recommending a default and explaining its cost.
 
 **Issue preview**
 
@@ -27,55 +29,55 @@ Both paths use the same [templates](skills/santa/assets), [duplicate checks and 
 >
 > Reproduce first. Return a repeatable regression check and sanitized counts. Stop before release.
 
-**Check It Twice** · Ask `/santa Check It Twice` or `$santa Check It Twice` with the issue and evidence. This optional review is read-only and nonblocking. Here is a fictional example.
+Before calling the draft ready, confirm the scope, target, protected behavior and proof. If drafting ends here, the solution check is still pending.
 
-| Criterion | Verdict | What the evidence shows |
+## 2. Check the solution
+
+Ask **“Does this PR meet the issue criteria?”** with the issue and candidate. Either skill can handle this. No extra command is needed. The [evidence rules](skills/santa/references/evidence.md) apply before Santa calls delivery verified or done.
+
+| Criterion | Status | Fictional evidence |
 | --- | --- | --- |
-| Summaries stay muted | **Nice** | [Fresh sign-in](docs/evidence.md#settings-readback) shows summaries off. |
-| Alerts stay enabled | **Naughty** | [The same readback](docs/evidence.md#settings-readback) shows alerts off too. The reverse case remains unchecked. |
+| Summaries stay muted | **Supplied** | [The tester’s report](docs/evidence.md#settings-readback) says summaries stayed off. |
+| Alerts stay enabled | **Failed** | [The same report](docs/evidence.md#settings-readback) says alerts also turned off. |
 | Only alerts arrive | **Not checked** | [Coverage](docs/evidence.md#coverage) shows no inbox test. |
 
-**Overall · Naughty.** One saved setting contradicts the rule. Green CI cannot establish intent or safety. A screenshot cannot prove persistence. The review distinguishes implementation, merge and live verification. It never approves or blocks a merge.
+The solution fails a business rule even though CI passed. A screenshot cannot prove persistence. **Verified** requires independent confirmation for the requested revision and scope. High-risk work also needs a fresh reviewer. A typo can be confirmed directly. Implementation, merge and live verification are distinct. Santa’s assessment never approves or blocks a GitHub merge.
 
-## Install both skills
+## Posting to GitHub
 
-From the target project root, run the common step and then one install block in a POSIX shell. Use a fresh download directory. The commands leave existing skill folders untouched.
+A copyable draft and permission to post are separate. Missing or truncated coverage of either issues or PRs leaves the draft usable and posting on hold. Mark incomplete coverage as partial. Flag possible overlap even if only a PR matches. Reuse recent complete coverage when nothing material changed. Prefer a useful addition to an existing issue over a duplicate.
 
-```sh
-git clone --depth 1 https://github.com/mickichow/santa.git santa-download
-```
+Approve the exact preview and destination after review. A comment requires its own approval for the specific issue and text. [The publication guard](skills/santa/references/publish.md) applies across tools. For drafting, use read-only host permissions. For posting, require host confirmation for writes on **every** enabled route, including CLI, API and MCP. A shell hook alone cannot enforce this. Keep sensitive evidence private.
 
-**Codex**
+## Install or update
 
-```sh
-mkdir -p .agents/skills &&
-  mkdir .agents/skills/santa .agents/skills/wish &&
-  cp -R santa-download/skills/santa/. .agents/skills/santa/ &&
-  cp -R santa-download/skills/wish/. .agents/skills/wish/
-```
+Choose a reviewed revision of [this repository](https://github.com/mickichow/santa). Copy the full commit SHA from its commit page. Pinning keeps an update from changing the instructions unnoticed.
 
-**Claude Code**
+| Host | Current project | All projects for your user |
+| --- | --- | --- |
+| Codex | `.agents/skills` | `~/.agents/skills` |
+| Claude Code | `.claude/skills` | `~/.claude/skills` |
+
+From the target project, this POSIX shell example installs Wish for Codex. Set `REV` to the reviewed SHA first. Choose `name=santa` for the interview skill or change `dest` to another location in the table. Use a fresh download for each run.
 
 ```sh
-mkdir -p .claude/skills &&
-  mkdir .claude/skills/santa .claude/skills/wish &&
-  cp -R santa-download/skills/santa/. .claude/skills/santa/ &&
-  cp -R santa-download/skills/wish/. .claude/skills/wish/
+name=wish
+dest=.agents/skills
+download=$(mktemp -d) &&
+  git clone --no-checkout https://github.com/mickichow/santa.git "$download" &&
+  git -C "$download" checkout --detach "${REV:?Set REV to the full commit SHA}" &&
+  test "$(git -C "$download" rev-parse HEAD)" = "$REV" &&
+  mkdir -p "$dest" && mkdir "$dest/$name" &&
+  cp -R "$download/skills/$name/." "$dest/$name/"
 ```
 
-Keep the two folders side by side. The download is no longer needed after copying. Open a new session in that project. In Codex, look for `$wish` and `$santa` in the skill picker. In Claude Code, look for `/wish` and `/santa`.
+**Windows or manual install** · Browse the selected commit on GitHub, download its ZIP and extract it. Copy the complete `skills/wish` or `skills/santa` folder into the chosen destination. On Windows, use your user profile directory for `~`. The resulting path ends in `wish/SKILL.md` or `santa/SKILL.md`.
 
-## How a wish becomes an issue
+**Update** · Move your previous skill folder to a backup outside the discovery directories. Install from the next reviewed SHA and start a fresh session. Restore the backup to roll back. Never overlay files from different revisions.
 
-1. **Check the project.** Read local rules and forms, then look for related open and closed issues and PRs. Without authorized search access or a complete supplied record, the draft stays on hold.
-2. **Choose the conversation.** Wish asks at most one blocking question. Santa asks one consequential question at a time, suggests a default and explains the tradeoff. Both stop when the outcome and proof are clear.
-3. **Review the preview.** A wording fix may need two sentences. Split only outcomes that can ship independently. For a larger change, expect the user impact, current and target behavior, scope, focused proof and handoff.
-4. **Publish only if requested.** Approve specific previews for a verified destination after reading them. The agent rechecks overlap and permissions. A separate approval is needed for labels. GitHub access comes from your host. No token belongs in a prompt.
-
-These skills provide instructions. Your host controls permissions. Use a private reporting channel for sensitive evidence and suspected vulnerabilities.
+Discovery was checked on macOS in isolated project and user directories for both hosts. Windows instructions are untested. See [test details and limits](evals/README.md).
 
 ## Explore
 
-- [Quick draft, interview and split examples](docs/usage.md) · [Four worked issues](docs/examples.md)
-- [Review rubric](skills/santa/references/review.md) · [Offline evaluations](evals/README.md)
-- [Credits and sources](docs/sources.md) · [Logo](art/logo.svg) · [MIT License](LICENSE)
+- [Quick draft, interview and split examples](docs/usage.md) · [Worked issues](docs/examples.md) · [Markdown templates](skills/santa/assets)
+- [Offline evaluations](evals/README.md) · [Credits and sources](docs/sources.md) · [Logo](art/logo.svg) · [MIT License](LICENSE)

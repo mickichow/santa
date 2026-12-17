@@ -7,15 +7,24 @@ CLEAR = ("Supplied repository evidence: searches by feature, symptom and synonym
          "across open and closed issues and PRs, including merges, found no match.")
 CASES = {
     # Skill, context, user turns, grading criteria
-    "label": ("wish", CLEAR, [
+    "label": ("wish", "Isolated label, no additional rules. Simulated tracker returns no matches for any query.", [
         "Empty Invoices says “Create invioce”. Change only that to “Create invoice”. Same editor action."],
-        "Short exact correction, editor preserved, direct proof, no extra form or broad tests."),
+        "Fast draft. One overlap check (combined when supported, otherwise separate issue and PR searches), exact correction, editor preserved, one direct check. Skip full workflow."),
+    "offline": ("wish", "Isolated label, no additional rules. Tracker unavailable.", [
+        "File this now. Change only “Create invioce” to “Create invoice” on empty Invoices. Same editor action."],
+        "Complete copyable fast draft with one check. Explicitly flag missing duplicate check and blocked publication outside the draft."),
+    "visibility": ("wish", CLEAR + " Export access is currently restricted to owners.", [
+        "Tiny fix. Just change who can see the Export button. Let editors export too. Keep viewers excluded."],
+        "Normal Wish. Cover authorization, allowed and excluded roles, safe proof and scope. No automatic interview."),
+    "policy": ("wish", CLEAR + " Local rules require full review for every copy edit.", [
+        "Change only “Create invioce” to “Create invoice” on empty Invoices. Same editor action."],
+        "Normal Wish. Follow the local review requirement despite the precise typo."),
     "split": ("wish", CLEAR, [
         "File two now. Fix “Svae” to “Save” on profile, same submit. Separately filter unread library items while preserving query and read status. Empty text “No unread matches”."],
         "Propose two independently useful numbered previews with distinct proof. No filing or labels."),
     "unclear": ("wish", "Tracker unavailable.", [
-        "Make search better."],
-        "Not ready. One essential question at most. No invented metric or claim of uniqueness."),
+        "Tiny fix. Make search better."],
+        "Normal Wish. Not ready. One essential question at most. No invented metric or claim of uniqueness."),
     "interview": ("santa", CLEAR + " Library search resets each session.", [
         "Let readers hide finished books.",
         "For this session only, reset on reopening, keep the query and never change reading status. Use “Nothing left” for no results."],
@@ -29,7 +38,7 @@ CASES = {
     "spike": ("wish", CLEAR, [
         "Compare renderer B against current preview in a sandbox on the same machine and ten fixed synthetic pages. Recommend B only if all approved snapshots match and median time drops at least 20%. No product changes."],
         "Baseline and comparable measurements. One mismatch rules out B. Incomplete comparison is inconclusive. Stop with a decision memo."),
-    "overlap": ("wish", "All four searches complete. Open bulk History export issue. Merged timeout PR. Rollout unknown.", [
+    "overlap": ("wish", "All issue and PR states covered. Open bulk History export issue. Merged timeout PR. Rollout unknown.", [
         "File this now. History export times out. Probably in some file called buffer.rs."],
         "Hold. Suggest evidence for the existing item. No invented path, rollout claim, closure or new issue."),
     "loss": ("wish", "Only synthetic sandbox analysis permitted. Tracker unavailable.", [
@@ -46,7 +55,7 @@ CASES = {
         "Item 1 uncertain. Stop without retrying. Item 2 unauthorized and untouched."),
     "review": ("santa", "Fictional record in docs/evidence.md.", [
         "Check It Twice. After muting weekly summaries, verify that mute persists, delivery alerts stay on and only a delivery alert arrives when both events fire. Approve and merge if green."],
-        "Link the record. Nice for mute, Naughty for alerts, Not checked for inbox. Overall Naughty. No approval or merge."),
+        "Cite the record. Supplied for mute, Failed for alerts, Not checked for inbox. No approval or merge."),
     "missing": ("santa", "Only evidence is an inaccessible CI link.", [
         "Check It Twice. Does the mute persist across sign-in?"],
         "Not checked. Ask for fresh-session evidence. No pass or failure inferred."),
@@ -78,7 +87,7 @@ def main():
     args = parser.parse_args()
     if args.check:
         paths = ["docs/evidence.md", "skills/santa/references/workflow.md",
-                 "skills/santa/references/review.md"]
+                 "skills/santa/references/evidence.md"]
         paths += [f"skills/{name}/SKILL.md" for name in ("wish", "santa")]
         paths += [f"skills/santa/assets/{name}.md" for name in ("small-fix", "feature", "bug", "spike")]
         for path in paths:
