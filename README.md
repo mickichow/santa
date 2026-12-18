@@ -69,6 +69,12 @@ python3 -m runtime.elves_demo
 
 The demo uses temporary data. The real watcher runs only when started explicitly. It assigns work to local inboxes. It does not launch agents, edit code, poll GitHub, merge or deploy. Installing a drafting skill alone leaves the board and watcher disabled.
 
+## Workshop · Implement assigned changes
+
+[Workshop](docs/workshop.md) starts a coding agent for an approved Elves assignment. A host check must pass before Workshop creates a local branch and hands the commit to an independent reviewer. Draft PRs require explicit opt-in for the named repository. Review, merge and deployment remain separate.
+
+Try `python3 -m runtime.workshop_demo` for an offline exercise with a stand-in agent, a real Git branch and a reviewer handoff. The [worker guide](docs/workshop.md#run-a-worker) covers Codex, custom agents, checks and stopping safely.
+
 ## Install or update
 
 Choose a reviewed revision of [this repository](https://github.com/mickichow/santa). Copy the full commit SHA from its commit page. Pinning keeps an update from changing the instructions unnoticed.

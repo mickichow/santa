@@ -3,7 +3,7 @@
 from .rules import conflict, decision, identifier, require
 
 LANES = {"new": "santa", "ready": "workshop", "review": "reviewer"}
-REPLIES = {"new": {"ask", "plan"}, "ready": {"claim"}, "review": {"review"}}
+REPLIES = {"new": {"ask", "plan"}, "ready": {"claim", "stop"}, "review": {"review"}}
 MEMBER_ROLES = set(LANES.values()) | {"elves"}
 
 
@@ -62,14 +62,16 @@ def inbox(state, name, now):
     active = next((t for t in state["tasks"].values() if t.get("worker") == name), None)
     offer = next((o for o in current(state, now).values() if o["worker"] == name), None)
     task = state["tasks"][offer["id"]] if offer else active
-    return dict(worker=name, paused=state["paused"], offer=offer, task=task,
+    parents = {k: state["tasks"][k].get("merged_commit") for k in task["depends_on"]} if task else {}
+    return dict(project=state["project"], branch=state["branch"], role=state["members"][name],
+                parents=parents, worker=name, paused=state["paused"], offer=offer, task=task,
                 decision=decision(state, task, now) if task else None)
 
 
 def check_worker(state, task, role, name, op, ticket, now):
     """A ticket is a freshness check. The member key authenticates its recipient."""
-    if op == "submit":
-        require(task.get("worker") == name, "Different Workshop worker")
+    if op == "submit" or (op == "stop" and task["status"] == "working"):
+        require(task.get("worker") == name and ticket is None, "Different Workshop worker")
         return
     lane = LANES.get(task["status"])
     if op == "escalate" and name is not None:

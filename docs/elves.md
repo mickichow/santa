@@ -43,6 +43,8 @@ python3 -m runtime watch "$board" "$router" --once
 
 W1 waits on `approval:work`. Only the owner can issue an [applicable grant](task-board.md#owner-policy). The next poll after approval will offer the task to an idle Workshop slot. Read the slot’s inbox and use its current ticket to claim work before making any change. An offer alone never authorizes implementation.
 
+Run a [Workshop worker](workshop.md#run-a-worker) for each coding slot you want to serve. It reads the offer and claims the ticket itself. Leave manual claims to manual workers.
+
 ## Keep watching
 
 ```sh
