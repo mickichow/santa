@@ -1,0 +1,199 @@
+"""One trusted controller drives a dedicated board. No key is passed to a child."""
+
+import json
+import os
+from pathlib import Path
+import time
+
+from . import agent, wishlist
+from .board import apply, enroll
+from .candidate import Candidate
+from .planner import plan
+from .review import review
+from .rudolph import deliver
+from .rules import Invalid, identifier, path, require, unique
+from .workshop import work
+
+
+TEAM = dict(elves="router", santa="intake", workshop="north", reviewer="check")
+REQUIRED = {"project", "branch", "environment", "board", "repo", "wishlist", "requester",
+            "files", "check", "probe"}
+CUSTOM = {"planner", "author", "reviewer"}
+OPTIONAL = {"codex", "model", "driver", "live_probe", "rules", "areas"} | CUSTOM
+HALT = {"held", "occupied", "stale", "rolled_back", "preflight_failed", "sync_required"}
+
+
+def setup_team(board):
+    owner = (board / "owner.key").read_text().strip()
+    for role, name in TEAM.items():
+        enroll(board, owner, role, name)
+
+
+def profile(filename):
+    filename = Path(filename).resolve(strict=True)
+    data = json.loads(filename.read_text(encoding="utf-8"))
+    require(isinstance(data, dict) and REQUIRED <= set(data) <= REQUIRED | OPTIONAL,
+            "Check required and unknown profile fields")
+    require(all(isinstance(v, str) and v.strip() for k, v in data.items() if k not in ("files", "areas")),
+            "Expected nonempty profile strings")
+    identifier(data["requester"])
+    files = unique(data["files"], path)
+    require(len(files) <= 32, "Use a bounded file list")
+    areas = data.setdefault("areas", {})
+    require(isinstance(areas, dict) and set(areas) <= set(files), "Map approved files to areas")
+    for value in areas.values():
+        identifier(value)
+    if "codex" in data:
+        require(not CUSTOM.intersection(data), "Choose Codex or custom agents")
+    else:
+        require(CUSTOM <= set(data) and "model" not in data, "Supply the three custom agents")
+    for field in ("board", "repo", "wishlist"):
+        value = Path(data[field])
+        require(value.is_absolute() and not value.is_symlink(), "Use absolute, non-link paths")
+        data[field] = value.resolve(strict=True)
+    repo, board = data["repo"], data["board"]
+    require(not board.is_relative_to(repo) and not repo.is_relative_to(board)
+            and not filename.is_relative_to(repo) and not data["wishlist"].is_relative_to(repo)
+            and not data["wishlist"].is_relative_to(board), "Separate list, controller and checkout")
+    for name in (CUSTOM | {"codex", "check", "probe", "driver", "live_probe"}).intersection(data):
+        require(not Path(agent.executable(data[name])).resolve().is_relative_to(repo),
+                "Keep trusted programs outside the target checkout")
+    return data
+
+
+def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, interval=None):
+    """Yield progress until idle or a hard stop. Polling has a single lifetime step budget."""
+    require(os.name == "posix", "Use a POSIX host")
+    import fcntl
+
+    cfg = profile(filename)
+    board, repo = cfg["board"], cfg["repo"]
+    target = {k: cfg[k] for k in ("project", "branch", "environment")}
+    require(1 <= steps <= 1000 and (interval is None or interval > 0), "Invalid run limits")
+    require(draft_pr is None or (execute and draft_pr == cfg["project"]), "Wrong draft PR target")
+    require(delivery is None or (execute and delivery == cfg["environment"] and
+                                {"driver", "live_probe"} <= set(cfg)), "Check delivery target and adapters")
+    require(not interval or execute, "Polling requires execution")
+
+    def key(role):
+        name = "member-" + TEAM[role] if role in TEAM else role
+        return (board / (name + ".key")).read_text().strip()
+
+    def call(role, op, **fields):
+        return apply(board, key(role), dict(op=op, **fields))
+
+    def settings(role):
+        if "codex" in cfg:
+            return dict(program=cfg["codex"], model=cfg.get("model"), codex=True)
+        return dict(program=cfg[role])
+
+    def snapshot():
+        state = call("wish", "list")
+        require(all(state[k] == v for k, v in target.items()), "Profile and board targets differ")
+        for task in state["tasks"]:
+            require(task["requester"] == cfg["requester"] and
+                    set(task.get("plan", {}).get("files", [])) <= set(cfg["files"]),
+                    "Use a dedicated board with matching requester and scope")
+        return state
+
+    def status(label):
+        state = snapshot()
+        if execute:
+            wishlist.write_status(board, state["tasks"], label)
+        return dict(status=label, tasks={t["id"]: t["status"] for t in state["tasks"]})
+
+    def advance(tasks):
+        if delivery:
+            # Do not merge a second revision over a release still awaiting clearance.
+            merged = next((t["id"] for t in tasks.values() if t["status"] == "merged"), None)
+            result = deliver(board, key("rudolph"), repo, **target, driver=cfg["driver"],
+                             probe=cfg["live_probe"], execute=True, task_id=merged)
+            if result["status"] not in ("idle", "blocked"):
+                return dict(stage="rudolph", **result)
+        queue = call("elves", "dispatch")
+        # Complete existing candidates before spending another implementation attempt.
+        for role in ("reviewer", "workshop", "santa"):
+            offer = next((o for o in queue["offers"] if o["role"] == role), None)
+            if not offer:
+                continue
+            require(offer["worker"] == TEAM[role] and offer["id"] in tasks, "Unexpected assignment")
+            if role in ("santa", "workshop"):
+                source = Candidate(repo, cfg["project"], cfg["branch"])
+                try:
+                    for task in tasks.values():
+                        if task["status"] in ("merged", "live"):
+                            source.git("merge-base", "--is-ancestor", task["merged_commit"], source.base)
+                except Invalid:
+                    return dict(stage=role, id=offer["id"], status="sync_required")
+            args = (board, key(role), repo)
+            common = dict(project=cfg["project"])
+            if role == "reviewer":
+                result = review(*args, **common, **settings("reviewer"), probe=cfg["probe"])
+            elif role == "workshop":
+                result = work(*args, **common, **settings("author"), check=cfg["check"], draft_pr=draft_pr)
+            else:
+                result = plan(*args, **common, **settings("planner"), known=tasks, files=cfg["files"],
+                              areas=cfg["areas"],
+                              instructions=cfg.get("rules", "Follow existing conventions"))
+            return dict(stage=role, id=offer["id"], status=result["status"])
+        return None
+
+    lock = board / "runner.lock" if execute else Path(os.devnull)
+    require(not lock.is_symlink(), "Invalid runner lock")
+    with lock.open("a" if execute else "r") as handle:
+        if execute:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise Invalid("Another controller is running") from None
+        previous = None
+        while True:
+            state = snapshot()
+            tasks = {item["id"]: item for item in state["tasks"]}
+            if state["paused"] or call("rudolph", "deliveries")["pending"]:
+                yield status("paused" if state["paused"] else "held")
+                return
+            pending = wishlist.changes(cfg["wishlist"], tasks, cfg["requester"])
+            if not execute:
+                yield status("preview") | {"intake": [dict(id=c["id"], op=c["op"]) for c in pending]}
+                return
+            if steps == 0:
+                yield status("limit")
+                return
+            if previous is None:
+                Candidate(repo, cfg["project"], cfg["branch"])
+                queue = call("elves", "queue")
+                require(queue["workers"] == {v: k for k, v in TEAM.items() if k != "elves"},
+                        "Use the dedicated team from init --team")
+                for role in ("santa", "workshop", "reviewer"):
+                    box = call(role, "inbox")
+                    require(box["role"] == role and box["worker"] == TEAM[role], "Wrong role key")
+            for command in pending:
+                call("wish", **command)
+                yield dict(stage="wish", id=command["id"], status=command["op"])
+            if pending:
+                tasks = {t["id"]: t for t in snapshot()["tasks"]}
+            if any(t["status"] == "working" for t in tasks.values()):
+                yield status("occupied")
+                return
+            try:
+                result = advance(tasks)
+            except (ValueError, OSError):
+                status("stopped")
+                raise
+            if result:
+                steps -= 1
+                label = result["status"]
+                status(label)
+                yield result
+                if label in HALT:
+                    return
+                previous = result
+                continue
+            summary = status("idle")
+            if previous != summary:
+                yield summary
+            if not interval:
+                return
+            previous = summary
+            time.sleep(interval)

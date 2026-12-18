@@ -16,7 +16,7 @@ from threading import Thread
 LOOPBACK = "127.0.0.1"
 
 
-def adapter(directory, role):
+def adapter(directory, role, local=False):
     """Fixed test target. No address or command comes from issue content."""
     folder = Path(directory)
     request = json.load(sys.stdin)
@@ -27,7 +27,7 @@ def adapter(directory, role):
 
     def git(*args):
         return subprocess.check_output(["git", "-c", "core.hooksPath=/dev/null", *args],
-                                       cwd=folder / "target.git", text=True).strip()
+                                       cwd=folder / ("checkout" if local else "target.git"), text=True).strip()
 
     if role == "probe":
         if op != "observe":
@@ -74,21 +74,26 @@ def adapter(directory, role):
 
 
 @contextmanager
-def sandbox(fault=False):
+def sandbox(fault=False, *, empty=False):
     from .review import review
-    from .review_demo import setup
-    from .workshop_demo import executable
+    from .review_demo import PAGE, setup
+    from .workshop_demo import executable, prepare
 
     with TemporaryDirectory() as tmp:
         folder = Path(tmp).resolve()
-        options, git, send = setup(folder)
-        if review(**options)["status"] != "verified":
-            raise RuntimeError("Demo review did not pass")
-        task = send("owner", "show", id="W1")
-        base = task["source"]["base"]
-        target = str(folder / "target.git")
-        git("init", "--bare", "-q", target)
-        git("push", "-q", target, "main", task["source"]["branch"])
+        if empty:
+            options, git, send = prepare(folder, fixture=dict(path="index.html", content=PAGE), empty=True)
+            git("checkout", "-q", "--detach")
+            base = git("rev-parse", "main")
+        else:
+            options, git, send = setup(folder)
+            if review(**options)["status"] != "verified":
+                raise RuntimeError("Demo review did not pass")
+            task = send("owner", "show", id="W1")
+            base = task["source"]["base"]
+            target = str(folder / "target.git")
+            git("init", "--bare", "-q", target)
+            git("push", "-q", target, "main", task["source"]["branch"])
         (folder / base).write_text(git("show", base + ":index.html"))
         (folder / "active").write_text(base)
         if fault:
@@ -110,7 +115,7 @@ def sandbox(fault=False):
 
         def program(role):
             script = ("import runpy\nrunpy.run_path(" + repr(str(Path(__file__).resolve())) +
-                      ")['adapter'](" + repr(str(folder)) + ", " + repr(role) + ")\n")
+                      ")['adapter'](" + repr(str(folder)) + ", " + repr(role) + ", " + repr(empty) + ")\n")
             return executable(folder, role, script)
 
         settings = dict(board=options["board"], token=(options["board"] / "rudolph.key").read_text().strip(),

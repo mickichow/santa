@@ -9,6 +9,7 @@ import sys
 import time
 
 from .board import apply, enroll, init
+from . import flow
 from .elves import MEMBER_ROLES
 from .watch import watch
 from .workshop import work
@@ -24,6 +25,14 @@ def main():
     create.add_argument("project", help="owner/repository")
     create.add_argument("--branch", default="main")
     create.add_argument("--environment", default="production")
+    create.add_argument("--team", action="store_true", help="Enroll a dedicated wish list team")
+    controller = sub.add_parser("run", help="Drive the full wish list from a trusted profile")
+    controller.add_argument("profile", type=Path)
+    controller.add_argument("--execute", action="store_true", help="Import and process wishes")
+    controller.add_argument("--deliver", metavar="ENVIRONMENT", help="Enable approved deliveries")
+    controller.add_argument("--draft-pr", metavar="OWNER/REPO", help="Allow publishing draft PRs")
+    controller.add_argument("--steps", type=int, default=20, help="Total role actions for this invocation")
+    controller.add_argument("--interval", type=int, help="Poll in the foreground every N seconds")
     call = sub.add_parser("call", help="Submit a JSON command or read it from stdin")
     call.add_argument("board", type=Path)
     call.add_argument("key_file", type=Path)
@@ -75,6 +84,19 @@ def main():
     try:
         if args.command == "init":
             result = init(args.board, args.project, args.branch, args.environment)
+            if args.team:
+                flow.setup_team(args.board)
+                result["team"] = flow.TEAM
+        elif args.command == "run":
+            signal.signal(signal.SIGTERM, signal.default_int_handler)
+            for event in flow.run(args.profile, execute=args.execute, delivery=args.deliver,
+                                  draft_pr=args.draft_pr, steps=args.steps, interval=args.interval):
+                print(json.dumps(event), flush=True)
+                if event["status"] in flow.HALT:
+                    return 1
+                if event["status"] == "limit":
+                    return 2
+            return 0
         elif args.command == "enroll":
             result = enroll(args.board, args.key_file.read_text().strip(), args.role, args.name)
         elif args.command in ("workshop", "check-it-twice", "rudolph"):

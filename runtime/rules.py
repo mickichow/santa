@@ -74,7 +74,8 @@ def risk(task):
         reasons.add(plan["kind"])
     if not plan["reversible"]:
         reasons.add("irreversible")
-    for value in plan["files"] + [task["title"], plan["outcome"]]:
+    answers = [a["answer"] for a in task.get("answers", [])]
+    for value in plan["files"] + [task["title"], plan["outcome"]] + answers:
         tokens = re.sub(r"([a-z])([A-Z])", r"\1 \2", value).lower()
         for label, pattern in SENSITIVE.items():
             if re.search(r"(?:^|[^a-z])(?:" + pattern + r")(?:[^a-z]|$)", tokens):

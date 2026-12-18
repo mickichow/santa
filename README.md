@@ -57,6 +57,14 @@ A copyable draft and permission to post are separate. Missing or truncated cover
 
 Approve the exact preview and destination after review. A comment requires its own approval for the specific issue and text. [The publication guard](skills/santa/references/publish.md) applies across tools. For drafting, use read-only host permissions. For posting, require host confirmation for writes on **every** enabled route, including CLI, API and MCP. A shell hook alone cannot enforce this. Keep sensitive evidence private.
 
+## Run the whole wish list
+
+After [one-time setup](docs/wish-list.md), add a line such as `W1 | Change Hlep to Help. Keep the link destination.` to a private text file. If Santa needs clarification, the board’s status report shows the question. Append your answer and the next pass picks it up.
+
+Try `python3 -m runtime.flow_demo` to follow one wish from an empty board to a checked local release. Add `--fault` to see recovery. The demo uses stand-in agents by default and supports real Codex sessions.
+
+For your own project, `python3 -m runtime run "$profile"` previews intake. Add `--execute` for planning, implementation and independent checks. Draft PRs and delivery each need separate opt-in. The [operator guide](docs/wish-list.md#run-and-monitor) covers polling, budgets and safe stops.
+
 ## Elves · Watch and assign wishes
 
 [Elves](docs/elves.md) watches the local [task board](docs/task-board.md). It offers new wishes to Santa, approved work to Workshop and submitted candidates to a reviewer. Priorities run from 1 to 5. A task waiting for an answer, approval, dependency or busy area does not block unrelated work.
