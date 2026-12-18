@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+*.key
+*.sqlite3
+*.sqlite3-*
+.santa/

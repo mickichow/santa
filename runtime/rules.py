@@ -1,0 +1,148 @@
+"""Pure rules for a single project. No I/O, network calls or model decisions."""
+
+import re
+from datetime import datetime, timezone
+
+LOW = {"copy", "layout", "isolated_fix"}
+MEDIUM = {"feature", "refactor", "dependency"}
+HIGH = {"access", "personal_data", "payments", "schema", "outbound", "security",
+        "automation", "irreversible", "unknown"}
+KINDS = LOW | MEDIUM | HIGH
+ACTIONS = {"ready": "work", "verified": "merge", "merged": "deploy"}
+ACTIVE = {"working", "review", "verified"}
+SENSITIVE = {
+    "access": r"auth|access|login|password|permissions?|roles?|session|oauth|sso",
+    "payments": r"payments?|billing|checkout|invoices?|stripe|refunds?",
+    "personal_data": r"pii|personal|privacy|accounts?|customers?|users?",
+    "schema": r"db|database|migrations?|schema|sql",
+    "outbound": r"e?mails?|mailer|sms|notifications?|webhooks?",
+    "security": r"secrets?|tokens?|credentials?|security|keys?|env",
+    "automation": r"github|gitlab|ci|deploy|infra|polic(y|ies)|runtime|workflows?|scripts?",
+}
+
+
+class Invalid(ValueError):
+    """A rejected request has no effect on the board."""
+
+
+def require(condition, message):
+    if not condition:
+        raise Invalid(message)
+
+
+def text(value, limit=500):
+    require(isinstance(value, str) and value.strip() and len(value) <= limit,
+            "Expected nonempty bounded text")
+    return value
+
+
+def identifier(value):
+    require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}", text(value)), "Invalid identifier")
+    return value
+
+
+def path(value):
+    parts = text(value).split("/")
+    require(all(re.fullmatch(r"[a-zA-Z0-9_.-]+", p) and p not in (".", "..")
+                and not p.endswith(".") for p in parts), "Expected a literal relative repository path")
+    return value
+
+
+def unique(items, validate, *, allow_empty=False):
+    require(isinstance(items, list) and (items or allow_empty), "Expected a list")
+    result = [validate(item) for item in items]
+    require(len(result) == len(set(result)), "Repeated entry")
+    return result
+
+
+def expiry(value, now):
+    try:
+        until = datetime.strptime(text(value), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError as exc:
+        raise Invalid("Expected an expiry in UTC, e.g. 2030-01-01T00:00:00Z") from exc
+    require(until > now, "Expiry must be in the future")
+    return int(until.timestamp())
+
+
+def risk(task):
+    """Apply a floor to the planner's assessment. Paths alone never prove safety."""
+    if not task.get("plan"):
+        return "unknown", ["unplanned"]
+    plan = task["plan"]
+    reasons = set(plan["effects"]) | set(task["discovered"])
+    if plan["kind"] in HIGH:
+        reasons.add(plan["kind"])
+    if not plan["reversible"]:
+        reasons.add("irreversible")
+    for value in plan["files"] + [task["title"], plan["outcome"]]:
+        tokens = re.sub(r"([a-z])([A-Z])", r"\1 \2", value).lower()
+        for label, pattern in SENSITIVE.items():
+            if re.search(r"(?:^|[^a-z])(?:" + pattern + r")(?:[^a-z]|$)", tokens):
+                reasons.add(label)
+    if reasons:
+        return "high", sorted(reasons)
+    if plan["kind"] in MEDIUM or not plan["isolated"]:
+        return "medium", [plan["kind"] if plan["kind"] in MEDIUM else "shared"]
+    return "low", [plan["kind"]]
+
+
+def dependencies(tasks, current, parents):
+    """Adding a parent is legal only if it cannot reach the current item."""
+    pending = list(parents)
+    seen = set()
+    while pending:
+        key = pending.pop()
+        require(key in tasks, "Unknown dependency: " + key)
+        require(key != current, "Dependency cycle")
+        if key not in seen:
+            seen.add(key)
+            pending.extend(tasks[key].get("depends_on", []))
+
+
+def blockers(state, item):
+    result = []
+    for key in item.get("depends_on", []):
+        if state["tasks"][key]["status"] not in ("merged", "live"):
+            result.append("dependency:" + key)
+    if item["status"] == "ready":
+        files = {f.casefold() for f in item["plan"]["files"]}
+        for key, other in state["tasks"].items():
+            if other["status"] in ACTIVE and any(f.casefold() in files for f in other["plan"]["files"]):
+                result.append("busy:" + key)
+    return result
+
+
+def matches(grant, item, action, now):
+    if grant["revoked"] or grant["expires"] <= now or action not in grant["actions"]:
+        return False
+    if "task" in grant:
+        return (grant["task"], grant["version"]) == (item["id"], item["version"])
+    level, _ = risk(item)
+    plan = item["plan"]
+    eligible = (level == "low" or
+                (level == "medium" and plan["kind"] in MEDIUM and action == "work"))
+    return (eligible and item["requester"] == grant["requester"]
+            and plan["kind"] == grant["kind"]
+            and all(f == grant["scope"] or f.startswith(grant["scope"] + "/")
+                    for f in plan["files"]))
+
+
+def decision(state, item, now):
+    """Explain the next gated action without reserving it or spending a grant."""
+    level, reasons = risk(item)
+    action = ACTIONS.get(item["status"])
+    holds = blockers(state, item)
+    if state["paused"]:
+        holds.append("paused")
+    if item["status"] == "working":
+        active = state["grants"][item["work_grant"]]
+        if active["revoked"] or active["expires"] <= now:
+            holds.append("work_authority_lost")
+    grant = None
+    if action:
+        grant = next((g["id"] for g in state["grants"].values()
+                      if matches(g, item, action, now)), None)
+        if not grant:
+            holds.append("approval:" + action)
+    return dict(risk=level, reasons=reasons, action=action, blockers=holds,
+                grant=grant, allowed=bool(action and grant and not holds))
