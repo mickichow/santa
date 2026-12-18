@@ -45,6 +45,8 @@ A rollback restores the served version and keeps the failed merge in Git history
 
 Approve `merge` for the verified task version, then approve `deploy` and `rollback` for the new merged version. Each approval binds the restored revision. Rudolph checks the live baseline before merge and again before deployment. Another failure must restore that same confirmed baseline. Stop for manual reconciliation if repository and serving history cannot be matched.
 
+For a manual candidate without Workshop metadata, independently confirm its Git parent and the serving baseline before taking action. Until a release is confirmed live, supply the parent as `base` on each manual correction approval (`merge`, then `deploy`). It must match the failed or superseded head. The board binds each approval to that parent and the restored version. The operator is responsible for verifying ancestry, performing the manual steps and providing evidence. The board only records the results.
+
 Once the driver acknowledges a switch, Rudolph records the observation phase. Readback and recovery use the reserved rollback permission. Expiry of the deployment grant cannot interrupt this phase. A pause, an invalid reservation or loss of rollback authority still stops it. A lost switch acknowledgement keeps the reservation for the operator.
 
 ### Repair a stranded board from an older controller

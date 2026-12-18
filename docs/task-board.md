@@ -10,7 +10,7 @@ To operate all roles from one private text file, use the [wish list runner](wish
 
 ## Upgrade an existing board
 
-Back up the stopped board and upgrade all controllers together. Formats 1–4 remain readable. A new or reprioritized question, a Workshop publication checkpoint, a parked delivery candidate or a new delivery reservation can advance storage to format 5. Older controllers refuse that format. Reads recover missing original priorities and answer versions from ordered board history. A later write persists the recovered fields. If the history is incomplete, inspect the backup before proceeding.
+Back up the stopped board and upgrade all controllers together. Formats 1–4 remain readable. A new or reprioritized question, a Workshop publication checkpoint, a parked delivery candidate or a new delivery reservation can advance storage to format 5. Older controllers refuse that format. Reads recover missing original priorities, answer versions and outstanding rollbacks from ordered board history. Writing a board with a rollback history also advances it to format 5. A later write persists the recovered fields. If the history is incomplete, inspect the backup before proceeding.
 
 ## Start a board
 
@@ -102,7 +102,7 @@ Use `python3 -m runtime call BOARD KEY_FILE` with a JSON request on stdin. Alter
 | Rudolph | `record_live` | Manual candidates only. Exact `merged_commit`, target `environment` and `evidence` from a live observation. |
 | Owner, Santa, Workshop, reviewer or Rudolph | `escalate` | Nonempty `effects` and `reason`. Immediately stop and report new hazards. |
 | Owner | `reset` | `reason`. Clears the previous plan and dependencies before replanning. Discovered risks remain in force. |
-| Owner | `grant`, `approve`, `revoke` | See examples above. |
+| Owner | `grant`, `approve`, `revoke` | See examples above. For [manual corrections](rudolph.md#deliver-a-correction-after-rollback) include the confirmed Git parent as `base` on each delivery approval. |
 | Owner | `pause`, `resume`, `grants`, `history` | No extra fields. History contains successful commands, actor roles and decisions used. |
 
 A new file or impact at submission sends the task back to `new` and raises its risk. This hold is a successful state change. Inspect the returned status. High-risk findings persist through replanning. Escalation after a merge preserves the merge and holds deployment.

@@ -416,3 +416,44 @@ print(json.dumps(dict(edits=[edit], effects=[])))
         self.send("owner", "reconcile_chain", **fields)
         self.assertEqual(self.task("W2")["status"], "superseded")
         self.assertEqual(self.step(), "idle")
+
+    def test_manual_correction_needs_confirmed_parent_and_fresh_approvals(self):
+        self.fixture(fault=True)
+        self.drive(delivery="sandbox")
+        prior = self.task()
+        self.assertEqual(prior["status"], "rolled_back")
+        # A pre-upgrade board must recover the outstanding rollback from history.
+        with sqlite3.connect(self.board / "state.sqlite3") as db:
+            state = json.loads(db.execute("SELECT body FROM board").fetchone()[0])
+            state.pop("correction", None)
+            state["schema"] = 4
+            db.execute("UPDATE board SET body=?", (json.dumps(state),))
+
+        def manual(key):
+            self.send("wish", "add", id=key, requester="editor", title="Correct Help label")
+            self.plan(["index.html"], [], name=key)
+            ticket = self.send("member-router", "dispatch")["created"][0]["ticket"]
+            self.send("member-north", "claim", id=key, version=2, ticket=ticket)
+            self.send("member-north", "submit", id=key, version=3, candidate="c" * 40,
+                      files=["index.html"], effects=[])
+            ticket = self.send("member-router", "dispatch")["created"][0]["ticket"]
+            return self.send("member-check", "review", id=key, version=4, ticket=ticket,
+                             candidate="c" * 40, result="verified", evidence="Label and link checked")
+
+        self.assertFalse(manual("W2")["decision"]["allowed"])
+        commands = [("merge", "record_merge", dict(branch="main", candidate="c" * 40)),
+                    ("deploy", "record_live", dict(environment="sandbox"))]
+        for action, op, extra in commands:
+            version = self.task("W2")["version"]
+            record = dict(id="W2", version=version, merged_commit="d" * 40,
+                          evidence="Confirmed target and observation", **extra)
+            self.assertRaises(Invalid, self.send, "rudolph", op, **record)
+            approval = dict(id="W2", version=version, approval="manual-" + action,
+                            action=action, project="demo/atlas", until="2099-01-01T00:00:00Z")
+            self.assertRaises(Invalid, self.send, "owner", "approve", **approval)
+            self.assertRaises(Invalid, self.send, "owner", "approve", **approval, base=prior["restored_commit"])
+            grant = self.send("owner", "approve", **approval, base=prior["merged_commit"])
+            self.assertEqual(grant["recovery"], prior["restored_commit"])
+            self.send("rudolph", op, **record)
+        self.assertEqual(self.task("W2")["status"], "live")
+        self.assertEqual(manual("W3")["decision"]["grant"], "demo-copy")

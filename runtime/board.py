@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import delivery, elves, evidence
 from .rules import (ACTIONS, ACTIVE, HIGH, KINDS, LOW, MEDIUM, Invalid, decision, dependencies,
-                    expiry, identifier, path, require, restored_base, risk, text, unique)
+                    expiry, identifier, manual_base, path, require, restored_base, risk, text, unique)
 
 ROLES = ("owner", "wish", "santa", "workshop", "reviewer", "rudolph")
 ADMIN = {"grant", "approve", "revoke", "pause", "resume", "reset", "escalate",
@@ -119,6 +119,11 @@ def issue_grant(state, op, data, now):
         require(action == ACTIONS.get(task["status"]) or
                 (task["status"] == "merged" and action == "rollback"), "Action unavailable for this status")
         g.update(task=task["id"], version=task["version"], actions=[action])
+        parent = manual_base(state, task)
+        require(data.get("base") == parent and ("base" in data) == bool(parent),
+                "Confirm the current Git parent for a manual correction")
+        if parent:
+            g["base"] = parent
         previous = restored_base(state, task)
         if previous:
             g["recovery"] = previous
@@ -256,6 +261,7 @@ def transition(state, item, op, data, now, member=None):
         require(data["environment"] == state["environment"] and
                 data["merged_commit"] == item["merged_commit"], "Wrong environment or revision")
         item.update(status="live", live_evidence=text(data["evidence"]))
+        state.pop("correction", None)
     else:
         raise Invalid("Unsupported transition")
     if item["status"] != "working":
@@ -314,6 +320,8 @@ def apply(directory, token, request, *, clock=None):
     ticket = data.pop("ticket", None) if op in ("claim", "plan", "ask", "review", "stop",
                                                 "begin_review", "finish_review") else None
     fields = set(FIELDS[op].split())
+    if op == "approve" and "base" in data:
+        fields.add("base")
     if op == "submit" and "source" in data:
         fields.add("source")
     if op in TASK_OPS:
@@ -330,6 +338,17 @@ def apply(directory, token, request, *, clock=None):
         tasks = state["tasks"]
         if state["schema"] < 5 and op not in ("history", "grants"):
             restore_intake(db, tasks)
+            if any(t["status"] == "rolled_back" for t in tasks.values()):
+                # Old boards recorded the last serving change only in ordered history.
+                for row in db.execute("SELECT body FROM events ORDER BY seq DESC"):
+                    event = json.loads(row[0])
+                    if event["status"] in ("rolled_back", "live"):
+                        if event["status"] == "rolled_back":
+                            state["correction"] = event["command"]["id"]
+                        break
+                else:
+                    raise Invalid("Incomplete release history")
+                state["schema"] = 5
         if op == "delivery_check":
             require(role == "rudolph", "Delivery role required")
             delivery.pending(state, lookup(tasks, data["id"]), data, now)

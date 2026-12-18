@@ -110,9 +110,16 @@ def conflict(left, right):
     return False
 
 
+def manual_base(state, item):
+    """Manual records have no Workshop parent. Require the current recovery head."""
+    if state.get("correction") and not item.get("source") and item.get("status") in ("verified", "merged"):
+        return state["tasks"][state["correction"]]["merged_commit"]
+    return None
+
+
 def restored_base(state, item):
     """A corrective release has a Git parent and a distinct, confirmed serving baseline."""
-    base = item.get("source", {}).get("base")
+    base = item.get("source", {}).get("base") or manual_base(state, item)
     if base:
         for prior in state["tasks"].values():
             if prior["status"] in ("rolled_back", "superseded") and prior["merged_commit"] == base:
@@ -172,8 +179,10 @@ def decision(state, item, now):
     grant = None
     if action:
         recovery = restored_base(state, item)
+        parent = manual_base(state, item)
         grant = next((g["id"] for g in state["grants"].values()
-                      if matches(g, item, action, now) and g.get("recovery") == recovery), None)
+                      if matches(g, item, action, now) and g.get("recovery") == recovery
+                      and g.get("base") == parent), None)
         if not grant:
             holds.append("approval:" + action)
     return dict(risk=level, reasons=reasons, action=action, blockers=holds,

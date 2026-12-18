@@ -66,9 +66,11 @@ def finish(state, task, data, now, commit_id, owner=False):
     elif action == "deploy" and result == "live":
         require(observed == task["merged_commit"], "Unexpected deployed revision")
         task.update(status="live", live_evidence=evidence)
+        state.pop("correction", None)
     elif (action == "rollback" or (owner and action == "deploy")) and result == "rolled_back":
         require(observed == lock["previous"], "Wrong restored revision")
         task.update(status="rolled_back", restored_commit=observed, rollback_evidence=evidence)
+        state.update(schema=5, correction=task["id"])
     else:
         require(False, "Wrong delivery result")
     task["version"] += 1
@@ -114,5 +116,5 @@ def reconcile_chain(state, data, commit_id):
     for task in ordered:
         task.update(status="superseded", restored_commit=active, recovery_evidence=evidence,
                     version=task["version"] + 1)
-    state["schema"] = 5
+    state.update(schema=5, correction=ordered[-1]["id"])
     return dict(status="superseded", tasks=[t["id"] for t in ordered])
