@@ -41,7 +41,7 @@ Use `--model` to select a Codex model, or replace `--codex` with `--agent` and a
 - Workshop builds a commit through a temporary Git index and checks the actual diff paths and whitespace. It creates a fresh `workshop/job-…` branch only if the base is unchanged. The checkout, real index and target branch stay in place.
 - On success the board records the base, branch, candidate commit, changed paths and optional PR number. Elves can offer the exact candidate to a reviewer. Review is still pending. Run [Check It Twice](check-it-twice.md) to test the candidate.
 
-This version handles up to 32 regular UTF-8 files. Input and edited text each have a 256 KiB combined limit. Creation is allowed at planned paths. Deletion, binary edits, links, submodules, mode changes and selected sensitive paths including Git metadata, GitHub configuration and environment files are unsupported.
+This version handles up to 32 regular UTF-8 files. The input snapshot and complete proposed snapshot each have a 256 KiB limit, including unchanged planned files. Oversized candidates stop before checks, branch creation or publication. Creation is allowed at planned paths. Deletion, binary edits, links, submodules, mode changes and selected sensitive paths including Git metadata, GitHub configuration and environment files are unsupported.
 
 ## Agent and check contracts
 
@@ -66,6 +66,8 @@ The host controls all executables, Git configuration, PATH and credentials. Use 
 By default Workshop writes only to the local repository and board. Adding `--draft-pr demo/atlas` gives the host explicit permission to push the new branch and create a draft for **each** eligible assignment in this invocation. The destination must equal `--project`, the board project and the configured origin. Only enable it for a trusted checkout and approved scope. A push or draft can trigger repository automation. Keep branch protections and isolate CI from production secrets.
 
 This path requires authenticated GitHub CLI access on the controller. Workshop checks the repository and remote base, requires a new branch, reads back its head and checks the response from [GitHub’s pull request API](https://docs.github.com/en/rest/pulls/pulls#create-a-pull-request). It uses generic PR text without the wish or agent report. No issue, comment, label or merge is authorized.
+
+Before publishing a draft, Workshop records `publication` on the task. This private checkpoint contains the project, phase, branch, base and candidate. A lost reply leaves the assignment locked. Match those identifiers to the local branch, remote ref and PR before taking action. The runner also shows the checkpoint in `status.txt`. A successful handoff replaces the checkpoint with the confirmed source. A manual submission must match the checkpoint exactly.
 
 ## Stop and recovery
 

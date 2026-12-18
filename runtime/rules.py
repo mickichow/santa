@@ -67,6 +67,8 @@ def expiry(value, now):
 def risk(task):
     """Apply a floor to the planner's assessment. Paths alone never prove safety."""
     if not task.get("plan"):
+        if task.get("discovered"):
+            return "high", sorted(task["discovered"])
         return "unknown", ["unplanned"]
     plan = task["plan"]
     reasons = set(plan["effects"]) | set(task["discovered"])
@@ -108,8 +110,36 @@ def conflict(left, right):
     return False
 
 
+def manual_base(state, item):
+    """Manual records have no Workshop parent. Require the current recovery head."""
+    if state.get("correction") and not item.get("source") and item.get("status") in ("verified", "merged"):
+        return state["tasks"][state["correction"]]["merged_commit"]
+    return None
+
+
+def restored_base(state, item):
+    """A corrective release has a Git parent and a distinct, confirmed serving baseline."""
+    base = item.get("source", {}).get("base") or manual_base(state, item)
+    if base:
+        for prior in state["tasks"].values():
+            if prior["status"] in ("rolled_back", "superseded") and prior["merged_commit"] == base:
+                return prior["restored_commit"]
+    return None
+
+
+def reversible(item):
+    return item["plan"]["reversible"] and "irreversible" not in item["discovered"]
+
+
 def blockers(state, item):
     result = []
+    if item["status"] in ("new", "needs_answer"):
+        return result
+    if item["status"] in ("verified", "merged") and item.get("source") and not reversible(item):
+        result.append("manual_release_required")
+    if item["status"] == "verified":
+        result.extend("awaiting_deployment:" + key for key, other in state["tasks"].items()
+                      if other["status"] == "merged")
     for key in item.get("depends_on", []):
         if state["tasks"][key]["status"] not in ("merged", "live"):
             result.append("dependency:" + key)
@@ -148,8 +178,11 @@ def decision(state, item, now):
             holds.append("work_authority_lost")
     grant = None
     if action:
+        recovery = restored_base(state, item)
+        parent = manual_base(state, item)
         grant = next((g["id"] for g in state["grants"].values()
-                      if matches(g, item, action, now)), None)
+                      if matches(g, item, action, now) and g.get("recovery") == recovery
+                      and g.get("base") == parent), None)
         if not grant:
             holds.append("approval:" + action)
     return dict(risk=level, reasons=reasons, action=action, blockers=holds,

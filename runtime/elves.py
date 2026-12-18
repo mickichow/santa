@@ -70,7 +70,7 @@ def inbox(state, name, now):
 
 def check_worker(state, task, role, name, op, ticket, now):
     """A ticket is a freshness check. The member key authenticates its recipient."""
-    if op == "submit" or (op == "stop" and task["status"] == "working"):
+    if op in ("submit", "checkpoint") or (op == "stop" and task["status"] == "working"):
         require(task.get("worker") == name and ticket is None, "Different Workshop worker")
         return
     lane = LANES.get(task["status"])

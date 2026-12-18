@@ -30,9 +30,10 @@ def changes(filename, tasks, requester):
             if previous:
                 require(previous["answer"] == title, "An imported answer changed")
                 continue
-            require(item["status"] == "needs_answer" and item["version"] == int(version),
+            require(item["status"] == "needs_answer"
+                    and item.get("question_version", item["version"]) == int(version),
                     f"Stale question at line {number}")
-            pending.append(dict(op="answer", id=key, version=int(version), answer=title))
+            pending.append(dict(op="answer", id=key, version=item["version"], answer=title))
             continue
         priority, sep, rest = title.partition("|")
         rank = 3
@@ -52,15 +53,23 @@ def changes(filename, tasks, requester):
 def describe(task):
     state = task["status"]
     if state == "needs_answer":
-        return f'Waiting for an answer. {task["question"]}  Reply with {task["id"]}/{task["version"]} | your answer'
+        version = task.get("question_version", task["version"])
+        return f'Waiting for an answer. {task["question"]}  Reply with {task["id"]}/{version} | your answer'
     if task.get("review_hold"):
         return "Review needs evidence. Resolve the gap and request another review."
     if state == "failed":
         failed = [c["observation"] for c in task.get("review_report", {}).get("cases", [])
                   if c["status"] == "failed"]
         return "Failed. " + (task.get("reason") or " ".join(failed) or "Inspect the review.")
+    if state == "superseded":
+        return "Merged only. Owner confirmed the earlier release is still serving."
     if state == "rolled_back":
-        return "Restored the previous release. " + task["failed_live_check"]
+        detail = task.get("failed_live_check") or task.get("rollback_evidence", "Owner confirmed recovery.")
+        return "Restored the previous release. " + detail
+    if state == "working" and task.get("publication"):
+        record = task["publication"]
+        return (f'Reconcile publication on {record["project"]} before retry. Branch {record["branch"]}, '
+                f'base {record["base"]}, candidate {record["candidate"]}.')
     if state == "live":
         return "Live and checked. " + task["merged_commit"][:12]
     holds = task["decision"]["blockers"]

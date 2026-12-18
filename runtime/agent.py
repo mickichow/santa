@@ -37,7 +37,7 @@ def codex_command(binary, folder, model, schema):
             "--output-last-message", "reply.json", *(["--model", model] if model else []), "-"]
 
 
-def run(program, payload, deadline, live, *, codex=False, model=None, schema=None):
+def run(program, payload, deadline, live, on_reply=None, *, codex=False, model=None, schema=None):
     """Run a trusted adapter in an empty directory. Isolation is the host's responsibility."""
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
@@ -71,13 +71,15 @@ def run(program, payload, deadline, live, *, codex=False, model=None, schema=Non
                 except ProcessLookupError:
                     pass
                 child.wait()
-        live()
         require(time.monotonic() <= deadline, "Time budget exhausted")
         require(child.returncode == 0, "Process failed")
         require(output.is_file() and not output.is_symlink() and output.stat().st_size <= 4 * LIMIT,
                 "Invalid reply file")
         reply = json.loads(output.read_text(encoding="utf-8"))
         require(isinstance(reply, dict), "Expected one JSON object")
+        if on_reply is not None:
+            on_reply(reply)
+        live()
         return reply
 
 
@@ -85,13 +87,10 @@ def changes(reply, before):
     require(set(reply) == {"edits", "effects"} and type(reply["edits"]) is list,
             "Expected edits and effects")
     result = {}
-    remaining = LIMIT
     for edit in reply["edits"]:
         require(isinstance(edit, dict) and set(edit) == {"path", "content"}, "Invalid edit")
         path, content = edit["path"], edit["content"]
         require(isinstance(path, str) and path in before and path not in result, "Invalid edit path")
         require(isinstance(content, str) and "\0" not in content, "Expected text")
-        remaining -= len(content.encode())
-        require(remaining >= 0, "Change too large")
         result[path] = content
     return {path: value for path, value in result.items() if value != before[path]}

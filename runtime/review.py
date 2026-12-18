@@ -31,16 +31,22 @@ def schema(fields):
     return dict(type="object", required=list(fields), properties=fields, additionalProperties=False)
 
 
+class StaleCandidate(ValueError):
+    """The reviewed commit cannot be delivered from these refs."""
+
+
 def pin(source, task):
     meta = task["source"]
     sha = task["candidate"]
-    require(source.base == meta["base"] == source.git("rev-parse", "--verify", source.base_ref),
-            "Base changed")
+    if not source.base == meta["base"] == source.git("rev-parse", "--verify", source.base_ref):
+        raise StaleCandidate("Base changed")
     ref = "refs/heads/" + meta["branch"]
     source.git("check-ref-format", ref)
-    require(source.git("rev-parse", "--verify", ref) == sha, "Branch changed")
-    require(source.git("rev-list", "--parents", "-1", sha).split() == [sha, source.base],
-            "Unexpected parent")
+    refs = source.git("for-each-ref", "--format=%(refname) %(objectname)", ref)
+    if ref + " " + sha not in refs.splitlines():
+        raise StaleCandidate("Candidate branch changed or missing")
+    if source.git("rev-list", "--parents", "-1", sha).split() != [sha, source.base]:
+        raise StaleCandidate("Unexpected parent")
 
 
 def snapshots(source, task, parents):

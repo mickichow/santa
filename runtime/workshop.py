@@ -6,7 +6,7 @@ import time
 
 from . import agent
 from .board import apply, effects
-from .candidate import Candidate
+from .candidate import Candidate, LIMIT
 from .draft import publish
 from .rules import Invalid, require
 
@@ -58,7 +58,7 @@ def work(board, token, repo, *, program, check, project, codex=False, model=None
     def live():
         current = call("inbox")
         active = current["task"]
-        require(active and active["id"] == task_id and active["version"] == claim["version"]
+        require(active and active["id"] == task_id and active["version"] == identity["version"]
                 and active["status"] == "working" and not current["decision"]["blockers"],
                 "Work authority changed")
 
@@ -82,8 +82,11 @@ def work(board, token, repo, *, program, check, project, codex=False, model=None
         edits = agent.changes(reply, before)
         if not edits:
             return hold("No changed files")
+        after = before | edits
+        if sum(len(value.encode()) for value in after.values() if value is not None) > LIMIT:
+            return hold(f"Combined candidate exceeds {LIMIT // 1024} KiB. Split the task.")
         stage = "check"
-        observation = agent.run(check, dict(before=before, after=before | edits, plan=plan,
+        observation = agent.run(check, dict(before=before, after=after, plan=plan,
                                             base=source.base), deadline, live)
         require(set(observation) == {"effects"}, "Invalid check report")
         hazards = set(effects(observation["effects"])) - known
@@ -96,6 +99,8 @@ def work(board, token, repo, *, program, check, project, codex=False, model=None
         if draft_pr:
             stage = "publication"
             live()
+            saved = call("checkpoint", **identity, candidate=candidate, branch=branch, base=source.base)
+            identity["version"] = saved["version"]
             result["pr"] = publish(source, branch, candidate, live)
         stage = "handoff"
         live()
@@ -112,4 +117,4 @@ def work(board, token, repo, *, program, check, project, codex=False, model=None
                 return hold(reason, {"unknown"} if stage == "proposal" else None)
             except (Invalid, sqlite3.Error):
                 pass
-        return result | dict(reason=reason + ". Reconcile before owner reset.")
+        return result | dict(phase=stage, reason=reason + ". Reconcile before owner reset.")
