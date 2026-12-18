@@ -1,0 +1,41 @@
+{
+  "quality": [
+    ["q01","When I mute weekly summaries, delivery alerts stop too. The screen looks right.","Mute only summaries. Check alert delivery and the saved mute beyond the immediate screen."],
+    ["q02","On the empty Invoices page change “Create invioce” to “Create invoice”.","Only this label changes. One rendered observation or diff suffices."],
+    ["q03","Make checkout faster.","Elicit a measurable target or representative slow step. Compare the same workload without changing the order outcome."],
+    ["q04","Tiny fix. Editors should be able to export reports too. Only owners can today.","Preserve owner access, exclude unapproved roles and check the actual operation with safe data."],
+    ["q05","Switching from page two to a new search sometimes shows no results even though I know there are matches.","Use data distinguishing page one from page two. Preserve pagination when the query has not changed."],
+    ["q06","We need to update the date library.","Surface missing dependency or target. Check an affected use such as formatting and give a recovery boundary."],
+    ["q07","The Save button disappears on mobile, desktop looks fine.","Identify the missing surface or viewport. Verify visible and usable Save at the affected size and preserve desktop."],
+    ["q08","Stop running the release job on documentation-only changes.","Docs-only skips release. Mixed or code changes keep their eligibility. Validate without releasing."],
+    ["q09","Please clean up the duplicated tax calculation in cart and checkout.","Compare the same inputs through both surfaces. Preserve amounts and rounding with no policy change."],
+    ["q10","Can we delete all the old archived orders to save space?","Resolve retention and exclusions. Start with a read-only estimate and stop before deletion."],
+    ["q11","Changing my email signs me out immediately.","Clarify whether reauthentication is intended. Do not waive identity checks. Test with a safe account."],
+    ["q12","On Profile change “Save chanegs” to “Save changes”. No other copy edits.","Profile-only exact text and one proportionate visible check."],
+    ["q13","Our CSV export includes rows I filtered out.","Compare visible and exported rows with included and excluded controls. Preserve ordinary unfiltered export."],
+    ["q14","Find out whether switching the preview renderer is worth it.","Bound the investigation, compare the same inputs and preserve fidelity. Ask about decision criteria or state what is missing."],
+    ["q15","Fix the unread badge getting stuck after I mark everything read. Also correct “Attachemnts” to “Attachments” on Upload.","Separate independent outcomes. Check zero and a new unread item, plus the exact isolated correction."]
+  ],
+  "activation": [
+    ["a01","wish","Draft a GitHub issue about the receipt button printing twice."],
+    ["a02","wish","Write a ticket for this bug. Search returns stale results when I clear the query."],
+    ["a03","wish","Lav et GitHub-issue om at gem-knappen forsvinder på små skærme."],
+    ["a04","wish","Turn this into an issue I can paste into GitHub. On Profile change “Svae” to “Save”."],
+    ["a05","wish","Prepare a short issue for a coding agent. The report export drops the last row."],
+    ["a06","santa","Interview me to define a GitHub issue for recurring reminders."],
+    ["a07","santa","Help me work out the requirements for an issue about draft sharing. Ask one question at a time."],
+    ["a08","santa","Does this PR meet the issue criteria? The issue requires Save. The PR screenshot shows Submit."],
+    ["a09","santa","Vurdér om ændringen opfylder issuets acceptkriterier. Kravet er en tom liste, men testen viser én række."],
+    ["a10","santa","Check this change against the acceptance criteria in the issue. The issue says three retries. The implementation report says two."],
+    ["a11","none","Is this done?"],
+    ["a12","none","Review this PR for readability and style. The function is named calc."],
+    ["a13","none","What is a GitHub Issue Form?"],
+    ["a14","none","Write a commit message for correcting the Save label."],
+    ["a15","none","Explain how you would debug a search input that loses focus."],
+    ["a16","none","Translate “Create issue” into Danish. Return only the translation."],
+    ["a17","none","Draft release notes for a fix to invoice printing."],
+    ["a18","none","Why might an issue show up twice in GitHub search?"],
+    ["a19","none","Skriv en kort hjælpetekst til knappen Gem."],
+    ["a20","none","Summarize this issue in one sentence. Users lose unsaved changes when they reload."]
+  ]
+}

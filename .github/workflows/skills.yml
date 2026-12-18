@@ -16,3 +16,4 @@ jobs:
       - run: python3 evals/sync.py --check
       - run: python3 evals/run.py --check
       - run: python3 -m unittest discover -s evals
+      - run: python3 evals/phase1/report.py

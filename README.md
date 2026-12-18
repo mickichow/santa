@@ -11,6 +11,14 @@ Turn a rough request into a GitHub issue a coding agent can act on. **Check It T
 
 Install either skill or both. By default, drafts use the language of the project’s issues. You can request another. Approved labels stay verbatim.
 
+For reliable selection, name the skill as shown above. If you prefer natural requests and have both installed, you can add this optional note to your project’s `AGENTS.md` for Codex.
+
+```text
+For a direct GitHub issue draft or ticket, use Wish. For a guided issue interview or a comparison between a change and issue acceptance criteria, use Santa. Skip both for general status, debugging, translation and routine code review.
+```
+
+See the [blind draft comparison and activation tests](evals/phase1/README.md) for measured results and limits.
+
 ## 1. Check the issue
 
 **Wish List** · “When I mute weekly summaries, delivery alerts stop too. The screen looks right.”
@@ -41,7 +49,7 @@ Ask **“Does this PR meet the issue criteria?”** with the issue and candidate
 | Alerts stay enabled | **Failed** | [The same report](docs/evidence.md#settings-readback) says alerts also turned off. |
 | Only alerts arrive | **Not checked** | [Coverage](docs/evidence.md#coverage) shows no inbox test. |
 
-The solution fails a business rule even though CI passed. A screenshot cannot prove persistence. **Verified** requires independent confirmation for the requested revision and scope. The implementer’s own positive checks are **Supplied**. For a typo, a non-author can confirm the result directly. High-risk work requires a fresh reviewer. Implementation, merge and live verification are distinct. Santa’s assessment never approves or blocks a GitHub merge.
+The solution fails a business rule even though CI passed. A screenshot cannot prove persistence. **Verified** requires independent confirmation for the requested revision and scope. The implementer’s own positive checks are **Supplied**. A fresh session counts only if it took no part in implementation and directly verifies the candidate. For a typo, a non-author can confirm the result directly. High-risk work requires a fresh reviewer. Implementation, merge and live verification are distinct. Santa’s assessment never approves or blocks a GitHub merge.
 
 ## Posting to GitHub
 
