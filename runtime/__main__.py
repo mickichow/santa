@@ -3,12 +3,15 @@
 import argparse
 import json
 from pathlib import Path
+import signal
 import sqlite3
 import sys
+import time
 
 from .board import apply, enroll, init
 from .elves import MEMBER_ROLES
 from .watch import watch
+from .workshop import work
 
 
 def main():
@@ -36,12 +39,45 @@ def main():
     limit.add_argument("--once", dest="ticks", action="store_const", const=1)
     limit.add_argument("--ticks", type=int, help="Stop after this many polls")
     poll.add_argument("--dry-run", action="store_true", help="Preview only, no reservations")
+    build = sub.add_parser("workshop", help="Run a named Workshop worker once or poll its inbox")
+    build.add_argument("board", type=Path)
+    build.add_argument("key_file", type=Path)
+    build.add_argument("repo", type=Path, help="Trusted local checkout")
+    build.add_argument("--project", required=True, help="Expected owner/repository")
+    adapter = build.add_mutually_exclusive_group(required=True)
+    adapter.add_argument("--codex", help="Absolute path to Codex CLI")
+    adapter.add_argument("--agent", help="Absolute path to a trusted JSON coding adapter")
+    build.add_argument("--model", help="Optional Codex model")
+    build.add_argument("--check", required=True, help="Absolute path to a trusted JSON check")
+    build.add_argument("--timeout", type=int, default=300, help="Seconds for agent and check combined")
+    build.add_argument("--attempts", type=int, default=3, help="Lifetime claim limit per wish")
+    build.add_argument("--interval", type=int, help="Keep polling every N seconds")
+    build.add_argument("--draft-pr", metavar="OWNER/REPO", help="Also push and open draft PRs here")
     args = parser.parse_args()
     try:
         if args.command == "init":
             result = init(args.board, args.project, args.branch, args.environment)
         elif args.command == "enroll":
             result = enroll(args.board, args.key_file.read_text().strip(), args.role, args.name)
+        elif args.command == "workshop":
+            signal.signal(signal.SIGTERM, signal.default_int_handler)
+            if args.interval is not None and args.interval < 1:
+                raise ValueError("Poll interval must be positive")
+            token = args.key_file.read_text().strip()
+            previous = None
+            while True:
+                result = work(args.board, token, args.repo, project=args.project,
+                              program=args.agent or args.codex, codex=args.codex is not None,
+                              model=args.model, check=args.check, timeout=args.timeout,
+                              attempts=args.attempts, draft_pr=args.draft_pr)
+                if result != previous:
+                    print(json.dumps(result), flush=True)
+                    previous = result
+                if result["status"] in ("held", "occupied"):
+                    return 1
+                if args.interval is None:
+                    return int(result["status"] in ("failed", "new"))
+                time.sleep(args.interval)
         elif args.command == "watch":
             for event in watch(args.board, args.key_file.read_text().strip(), interval=args.interval,
                                ticks=args.ticks, preview=args.dry_run):

@@ -78,11 +78,12 @@ Use `python3 -m runtime call BOARD KEY_FILE` with a JSON request on stdin. Alter
 
 | Role key | Command | Additional fields |
 | --- | --- | --- |
-| Any | `list`, `show` | None for list. Only `id` for show. |
+| Original role keys | `list`, `show` | None for list. Only `id` for show. |
 | Wish or owner | `add` | Stable `id`, `title`, verified `requester`, optional `priority` from 1 to 5, default 3. Lower numbers are more urgent. |
 | Santa or owner | `ask`, `plan` | `question` to park an item, or the complete plan shown above. Other tasks may continue. |
 | Wish or owner | `answer` | `answer` from the authorized requester. Returns to new for a fresh plan. |
-| Workshop | `claim`, `submit` | Claim requires no extra fields. Submit requires full `candidate` commit ID, observed `files` and `effects`. |
+| Workshop | `claim`, `submit` | Claim requires no extra fields. Submit requires full `candidate` commit ID, observed `files` and `effects`. Optional `source` records branch, base commit and optional PR number. |
+| Workshop | `stop` | Give a `reason` to mark assigned work failed. Before claiming, only the named recipient with its current ticket can stop an offer. |
 | Reviewer | `review` | Exact `candidate`, `result` of verified or failed, and sanitized `evidence`. |
 | Rudolph | `record_merge` | Verified `candidate`, target `branch`, full `merged_commit` and `evidence`. |
 | Rudolph | `record_live` | Exact `merged_commit`, target `environment` and `evidence` from a live observation. |
@@ -99,4 +100,4 @@ This is a local foundation for a **trusted controller**. Keep the database and a
 
 The host must verify requester identity, derive actual paths and effects from trusted observations, inspect review evidence and independently verify external state. Never derive authority from wish text. The board records attestations and checks their shape and bindings. It cannot authenticate a Git commit or contact a deployment target. Grant decisions do not issue external capabilities. A future executor must enforce permissions and reconcile uncertain side effects before retrying.
 
-Elves can schedule local work. Remote synchronization, code-writing agents and deployment clients remain outside the board. Use a single local filesystem and one board per target. To run the offline tests use `python3 -m unittest discover -s evals -p test_foundation.py`.
+Elves can schedule local work. The optional [Workshop runner](workshop.md) consumes named assignments and starts coding agents. The board itself remains local. Use a single local filesystem and one board per target. To run the offline tests use `python3 -m unittest discover -s evals -p test_foundation.py`.

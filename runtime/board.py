@@ -22,7 +22,7 @@ WRITERS = {
     "owner": ADMIN | {"add", "answer", "plan", "ask"},
     "wish": {"add", "answer"},
     "santa": {"plan", "ask", "escalate"},
-    "workshop": {"claim", "submit", "escalate"},
+    "workshop": {"claim", "submit", "stop", "escalate"},
     "reviewer": {"review", "escalate"},
     "rudolph": {"record_merge", "record_live", "escalate"},
 }
@@ -33,7 +33,7 @@ FIELDS = {
     "register": "name role fingerprint", "retire": "name", "set_lease": "seconds",
     "prioritize": "priority", "dispatch": "", "queue": "", "inbox": "",
     "escalate": "effects reason",
-    "claim": "", "submit": "candidate files effects",
+    "stop": "reason", "claim": "", "submit": "candidate files effects",
     "review": "candidate result evidence",
     "record_merge": "candidate branch merged_commit evidence",
     "record_live": "merged_commit environment evidence",
@@ -42,7 +42,7 @@ FIELDS = {
     "revoke": "id", "pause": "", "resume": "",
     "list": "", "show": "id", "history": "", "grants": "",
 }
-TASK_OPS = {"prioritize", "ask", "answer", "reset", "plan", "claim", "submit", "review", "escalate",
+TASK_OPS = {"prioritize", "ask", "answer", "reset", "plan", "claim", "submit", "stop", "review", "escalate",
             "record_merge", "record_live", "approve"}
 
 
@@ -170,6 +170,9 @@ def transition(state, item, op, data, now, member=None):
         item.update(status="working", work_grant=grant, attempts=item["attempts"] + 1)
         if member:
             item["worker"] = member
+    elif op == "stop":
+        require(status == "working" or (status == "ready" and member), "No assigned work")
+        item.update(status="failed", reason=text(data["reason"]))
     elif op == "submit":
         require(status == "working", "No active work")
         grant = item["work_grant"]
@@ -185,6 +188,15 @@ def transition(state, item, op, data, now, member=None):
             item["discovered"] = sorted(set(item["discovered"]) | found | ({"unknown"} if extra else set()))
             item.update(status="new", reason="Scope or risk changed. Replan before continuing")
         else:
+            if "source" in data:
+                source = data["source"]
+                require(isinstance(source, dict) and set(source) in
+                        ({"branch", "base"}, {"branch", "base", "pr"}), "Invalid branch metadata")
+                commit_id(source["base"])
+                require(path(source["branch"]).startswith("workshop/"), "Invalid branch")
+                require("pr" not in source or (type(source["pr"]) is int and source["pr"] > 0),
+                        "Invalid pull request number")
+                item["source"] = source
             item.update(status="review", candidate=candidate, changed=changed)
     elif op == "review":
         require(status == "review" and data["candidate"] == item["candidate"], "Wrong review candidate")
@@ -206,7 +218,7 @@ def transition(state, item, op, data, now, member=None):
     if item["status"] != "working":
         item.pop("worker", None)
     if item["status"] in ("ready", "new", "needs_answer"):
-        for field in ("candidate", "review_evidence", "changed", "work_grant"):
+        for field in ("candidate", "review_evidence", "changed", "work_grant", "source"):
             item.pop(field, None)
     if item["status"] in ("ready", "live"):
         item.pop("reason", None)
@@ -226,8 +238,10 @@ def apply(directory, token, request, *, clock=None):
         require(type(data.get("priority")) is int and 1 <= data["priority"] <= 5, "Priority must be 1–5")
     if op == "plan":
         data.setdefault("areas", [])
-    ticket = data.pop("ticket", None) if op in ("claim", "plan", "ask", "review") else None
+    ticket = data.pop("ticket", None) if op in ("claim", "plan", "ask", "review", "stop") else None
     fields = set(FIELDS[op].split())
+    if op == "submit" and "source" in data:
+        fields.add("source")
     if op in TASK_OPS:
         fields.update({"id", "version"})
     require(set(data) == fields, "Expected fields: " + ", ".join(sorted(fields)))
