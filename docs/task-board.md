@@ -4,6 +4,8 @@ The board answers a local question. Given the current task, project rules and ow
 
 Run `python3 -m runtime.demo` from the checkout for a temporary simulation using only the Python 3.9+ standard library. The [demo source](../runtime/demo.py) shows a full handoff using the library. All its evidence is fictional.
 
+For automatic priority ordering, reservations and worker inboxes, see [Elves](elves.md). The commands below use the original manual roles on a new board.
+
 ## Start a board
 
 Use one private local directory per repository and target. Keep the directory outside source control. The example uses a POSIX shell and a new temporary directory. For persistence, choose a protected location that survives restarts.
@@ -40,7 +42,7 @@ new → ready → working → review → verified → merged → live
 ```
 
 - **Ready** means a plan exists. A task may still have blockers. Only an unblocked decision for the next gated action has `allowed: true`. A null action means that no work, merge or deploy gate is currently open.
-- **Working** reserves the declared files. File conflicts are case-insensitive exact path matches across working, review and verified tasks. A reservation lasts until merge, failure or reset. This does not detect aliases, symlinks or logical conflicts between different files.
+- **Working** reserves the declared files. Conflicts are case-insensitive exact path matches or shared identifiers in the optional plan field `areas`, across working, review and verified tasks. A reservation lasts until merge, failure or reset. The board cannot infer aliases, symlinks or undeclared logical conflicts.
 - **Review** identifies one candidate commit. The reviewer must check the issue’s acceptance criteria and protected behavior independently. Missing or supplied-only evidence leaves it in review. A failed review requires a new plan. A new candidate must go through review again.
 - **Verified**, **merged** and **live** are separate observations. Verification alone does not unlock a dependent task. Every prerequisite must be merged or live. Missing IDs, repeated dependencies and cycles are rejected. Add prerequisites before referring to them.
 - Use `show` or `list` after a restart. Writes that change an existing task require its current integer version. A stale write fails. A single SQLite transaction rechecks gates, updates the task and records the event. Never act on an old read alone.
@@ -84,7 +86,7 @@ Use `python3 -m runtime call BOARD KEY_FILE` with a JSON request on stdin. Alter
 | Reviewer | `review` | Exact `candidate`, `result` of verified or failed, and sanitized `evidence`. |
 | Rudolph | `record_merge` | Verified `candidate`, target `branch`, full `merged_commit` and `evidence`. |
 | Rudolph | `record_live` | Exact `merged_commit`, target `environment` and `evidence` from a live observation. |
-| Any except Wish | `escalate` | Nonempty `effects` and `reason`. Immediately stop and report new hazards. |
+| Owner, Santa, Workshop, reviewer or Rudolph | `escalate` | Nonempty `effects` and `reason`. Immediately stop and report new hazards. |
 | Owner | `reset` | `reason`. Clears active work or readiness before replanning. |
 | Owner | `grant`, `approve`, `revoke` | See examples above. |
 | Owner | `pause`, `resume`, `grants`, `history` | No extra fields. History contains successful commands, actor roles and decisions used. |
@@ -97,4 +99,4 @@ This is a local foundation for a **trusted controller**. Keep the database and a
 
 The host must verify requester identity, derive actual paths and effects from trusted observations, inspect review evidence and independently verify external state. Never derive authority from wish text. The board records attestations and checks their shape and bindings. It cannot authenticate a Git commit or contact a deployment target. Grant decisions do not issue external capabilities. A future executor must enforce permissions and reconcile uncertain side effects before retrying.
 
-This version has no scheduler, remote synchronization, code-writing agent or deployment client. Use a single local filesystem and one board per target. To run the offline tests use `python3 -m unittest discover -s evals -p test_foundation.py`.
+Elves can schedule local work. Remote synchronization, code-writing agents and deployment clients remain outside the board. Use a single local filesystem and one board per target. To run the offline tests use `python3 -m unittest discover -s evals -p test_foundation.py`.
