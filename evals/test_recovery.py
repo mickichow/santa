@@ -368,3 +368,51 @@ print(json.dumps(dict(edits=[edit], effects=[])))
         self.approve("W3", "deploy")
         self.approve("W3", "rollback")
         self.assertEqual(self.step(), "live")
+
+    def test_irreversibility_discovered_after_merge_overrides_explicit_grants(self):
+        self.fixture()
+        self.drive()
+        self.assertEqual(self.step(), "merged")
+        task = self.task()
+        self.send("owner", "escalate", id="W1", version=task["version"], effects=["irreversible"],
+                  reason="Release would permanently transform records")
+        self.approve("W1", "deploy")
+        self.approve("W1", "rollback")
+        self.assertIn("manual_release_required", self.task()["decision"]["blockers"])
+        with patch("runtime.agent.run") as adapter:
+            self.assertEqual(self.step(), "blocked")
+            adapter.assert_not_called()
+        self.assertRaises(Invalid, self.send, "rudolph", "reserve_delivery", id="W1",
+                          version=self.task()["version"], candidate=task["candidate"], action="deploy", run="try")
+        self.assertEqual((self.root / "active").read_text(), task["source"]["base"])
+
+    def test_mixed_legacy_chain_requires_the_manual_git_parent(self):
+        self.fixture()
+        self.drive()
+        self.assertEqual(self.step(), "merged")
+        first = self.task()
+        self.second_candidate()
+        second = self.task("W2")
+        head = second["candidate"]
+        subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "update-ref", "refs/heads/main",
+                        head, first["merged_commit"]], cwd=self.args["repo"], check=True)
+        with sqlite3.connect(self.board / "state.sqlite3") as db:
+            state = json.loads(db.execute("SELECT body FROM board").fetchone()[0])
+            state["schema"] = 4
+            manual = state["tasks"]["W2"]
+            del manual["source"], manual["review_report"]
+            manual.update(status="merged", merged_commit=head, version=second["version"] + 1,
+                          review_evidence="Independent review", merge_evidence="Manual merge confirmed")
+            db.execute("UPDATE board SET body=?", (json.dumps(state),))
+        chain = [{k: task[k] for k in ("id", "version", "merged_commit")}
+                 for task in (first, self.task("W2"))]
+        fields = dict(project="demo/atlas", branch="main", environment="sandbox", chain=chain,
+                      head=head, active=(self.root / "active").read_text(),
+                      evidence="Git ancestry and healthy previous release confirmed")
+        self.assertRaises(Invalid, self.send, "owner", "reconcile_chain", **fields)
+        chain[1]["base"] = fields["active"]
+        self.assertRaises(Invalid, self.send, "owner", "reconcile_chain", **fields)
+        chain[1]["base"] = first["merged_commit"]
+        self.send("owner", "reconcile_chain", **fields)
+        self.assertEqual(self.task("W2")["status"], "superseded")
+        self.assertEqual(self.step(), "idle")

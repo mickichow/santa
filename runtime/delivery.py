@@ -1,6 +1,6 @@
 """Transactional delivery reservations. Keep external effects outside SQLite."""
 
-from .rules import decision, matches, require, restored_base, text
+from .rules import decision, matches, require, restored_base, reversible, text
 
 
 def eligible(task):
@@ -16,7 +16,6 @@ def grants(state, task, now):
             "Expected an independently verified and authorized delivery")
     keys = {action: gate["grant"]}
     if action == "deploy":
-        require(task["plan"]["reversible"], "Automatic deployment requires reversibility")
         previous = restored_base(state, task)
         recovery = next((g["id"] for g in state["grants"].values()
                          if matches(g, task, "rollback", now) and g.get("recovery") == previous), None)
@@ -88,21 +87,30 @@ def reconcile_chain(state, data, commit_id):
     previous = None
     ordered = []
     for row in chain:
-        require(isinstance(row, dict) and set(row) == {"id", "version", "merged_commit"}
-                and isinstance(row["id"], str) and row["id"] in tasks, "Unexpected merge")
+        require(isinstance(row, dict) and isinstance(row.get("id"), str) and row["id"] in tasks,
+                "Unexpected merge")
         task = tasks.pop(row["id"])
-        require(eligible(task) and type(row["version"]) is int and row["version"] == task["version"]
-                and row["merged_commit"] == task["merged_commit"], "Stale merge record")
-        base = task["source"]["base"]
+        fields = {"id", "version", "merged_commit"}
+        if task.get("source"):
+            require(eligible(task), "Missing independent review")
+            base = task["source"]["base"]
+        else:
+            # Manual records have no stored Git parent. Only the owner can attest it.
+            fields.add("base")
+            base = commit_id(row.get("base"))
+            require(task.get("review_evidence") and task.get("merge_evidence"), "Missing manual evidence")
+        require(set(row) == fields and type(row["version"]) is int and row["version"] == task["version"]
+                and row["merged_commit"] == task["merged_commit"] and row["merged_commit"] not in (base, active),
+                "Stale merge record")
         if previous is None:
-            require(active == (restored_base(state, task) or base), "Unconfirmed serving baseline")
+            restored = restored_base(state, {"source": {"base": base}})
+            require(active == (restored or base), "Unconfirmed serving baseline")
         else:
             require(base == previous, "Non-contiguous merge history")
         previous = task["merged_commit"]
         ordered.append(task)
     require(previous == data["head"] and previous != active, "Unexpected target head")
-    require(len(ordered) > 1 or not ordered[0]["plan"]["reversible"]
-            or "irreversible" in ordered[0]["discovered"], "Use normal delivery for a single release")
+    require(len(ordered) > 1 or not reversible(ordered[0]), "Use normal delivery for a single release")
     for task in ordered:
         task.update(status="superseded", restored_commit=active, recovery_evidence=evidence,
                     version=task["version"] + 1)

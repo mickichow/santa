@@ -120,13 +120,17 @@ def restored_base(state, item):
     return None
 
 
+def reversible(item):
+    return item["plan"]["reversible"] and "irreversible" not in item["discovered"]
+
+
 def blockers(state, item):
     result = []
     if item["status"] in ("new", "needs_answer"):
         return result
+    if item["status"] in ("verified", "merged") and item.get("source") and not reversible(item):
+        result.append("manual_release_required")
     if item["status"] == "verified":
-        if item.get("source") and (not item["plan"]["reversible"] or "irreversible" in item["discovered"]):
-            result.append("manual_release_required")
         result.extend("awaiting_deployment:" + key for key, other in state["tasks"].items()
                       if other["status"] == "merged")
     for key in item.get("depends_on", []):
