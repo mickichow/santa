@@ -104,10 +104,8 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
 
     def advance(tasks):
         if delivery:
-            # Do not merge a second revision over a release still awaiting clearance.
-            merged = next((t["id"] for t in tasks.values() if t["status"] == "merged"), None)
             result = deliver(board, key("rudolph"), repo, **target, driver=cfg["driver"],
-                             probe=cfg["live_probe"], execute=True, task_id=merged)
+                             probe=cfg["live_probe"], execute=True)
             if result["status"] not in ("idle", "blocked"):
                 return dict(stage="rudolph", **result)
         queue = call("elves", "dispatch")
@@ -121,7 +119,7 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
                 source = Candidate(repo, cfg["project"], cfg["branch"])
                 try:
                     for task in tasks.values():
-                        if task["status"] in ("merged", "live"):
+                        if task["status"] in ("merged", "live", "rolled_back", "superseded"):
                             source.git("merge-base", "--is-ancestor", task["merged_commit"], source.base)
                 except Invalid:
                     return dict(stage=role, id=offer["id"], status="sync_required")
@@ -135,7 +133,10 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
                 result = plan(*args, **common, **settings("planner"), known=tasks, files=cfg["files"],
                               areas=cfg["areas"],
                               instructions=cfg.get("rules", "Follow existing conventions"))
-            return dict(stage=role, id=offer["id"], status=result["status"])
+            event = dict(stage=role, id=offer["id"], status=result["status"])
+            if role == "workshop" and result["status"] == "held":
+                event.update(result)
+            return event
         return None
 
     lock = board / "runner.lock" if execute else Path(os.devnull)
@@ -153,7 +154,11 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
             if state["paused"] or call("rudolph", "deliveries")["pending"]:
                 yield status("paused" if state["paused"] else "held")
                 return
-            pending = wishlist.changes(cfg["wishlist"], tasks, cfg["requester"])
+            try:
+                pending = wishlist.changes(cfg["wishlist"], tasks, cfg["requester"])
+            except ValueError:
+                status("check wish list")
+                raise
             if not execute:
                 yield status("preview") | {"intake": [dict(id=c["id"], op=c["op"]) for c in pending]}
                 return

@@ -44,7 +44,7 @@ python3 -m runtime check-it-twice "$board" "$board/member-check.key" "$repo" \
 
 Default is one pass. Add `--interval 10` to poll. Use `--timeout 180` for the combined process budget in seconds. Allow enough time on the Elves ticket for both sessions and the checks. Pause, retirement and lease expiry invalidate the ticket. An abandoned review can be reassigned after expiry. Only the current ticket may record results.
 
-**Existing boards** · Back up the stopped board and upgrade all controllers together. The first automated review moves the board to format 3. Earlier controllers refuse it. A Workshop submission with source metadata requires the independent review path. The original manual review operation remains available for manual candidates without that metadata.
+**Existing boards** · Back up the stopped board and upgrade all controllers together. An automated review requires at least format 3. See [board upgrades](task-board.md#upgrade-an-existing-board). Earlier controllers refuse it. A Workshop submission with source metadata requires the independent review path. The original manual review operation remains available for manual candidates without that metadata.
 
 ## What stays independent
 

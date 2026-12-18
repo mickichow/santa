@@ -24,7 +24,7 @@ W1 | Change Hlep to Help on the link. Keep the #help destination.
 W2 | 1 | Improve the page
 ```
 
-If Santa needs a decision, the board’s private `status.txt` shows the question and its reply prefix. Append a line using the displayed ID and version.
+If Santa needs a decision, the board’s private `status.txt` shows the question and its reply prefix. Append a line using the displayed ID and question number. Reprioritizing an open question keeps its number. A new question gets a different number.
 
 ```text
 W2/2 | Change the heading to Getting started and keep the current links.
@@ -93,6 +93,6 @@ Execution imports the list and processes available work through review. It can u
 
 Publishing and delivery each require `--execute`. Both are off by default. A draft can wait for repository protections and human decisions. Neither flag approves a PR, posts an issue or grants owner permissions.
 
-For repeated deliveries, the host must keep its dedicated checkout synchronized with the confirmed target. The runner stops with `sync_required` before planning or building on an outdated base. It never resets a developer checkout. A separate delivery adapter must enforce repository policy and authorization at the actual write.
+For repeated deliveries, the host must keep its dedicated checkout synchronized with the confirmed target. The runner stops with `sync_required` before planning or building on an outdated base. After a rollback the checkout must still include the merged Git revision, even though the serving environment has reverted. The runner never resets a developer checkout. A separate delivery adapter must enforce repository policy and authorization at the actual write.
 
 Read the last JSON event and `status.txt`. Idle means no runnable work. Check individual tasks for outstanding questions, approval blockers and failures. Exit 2 means the step limit was reached. Exit 1 signals a stop or error. Resolve the cause before restarting, especially after an interrupted write. Follow [Rudolph’s recovery procedure](rudolph.md#recovery-after-an-interruption) for a held release. Only one executing runner may use the board at a time. Do not run individual role workers alongside it. No daemon is installed.

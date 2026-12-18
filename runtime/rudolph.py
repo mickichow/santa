@@ -8,7 +8,7 @@ import time
 from . import agent
 from .board import apply, commit_id
 from .candidate import Candidate
-from .review import pin
+from .review import StaleCandidate, pin
 from .rules import Invalid, require
 
 
@@ -45,10 +45,8 @@ def deliver(board, token, repo, *, project, branch, environment, driver=None, pr
                 "Use a separate read-only live probe")
     source = Candidate(repo, project, branch)
     sha, base = task["candidate"], meta["base"]
-    if action == "merge":
-        pin(source, task)
-    tree = source.git("rev-parse", "--verify", sha + "^{tree}")
     merged = task.get("merged_commit")
+    previous = task["recovery"] or base
     run = secrets.token_hex(16)
     identity = dict(id=task["id"], version=task["version"], run=run)
     deadline = time.monotonic() + timeout
@@ -56,8 +54,11 @@ def deliver(board, token, repo, *, project, branch, environment, driver=None, pr
     lock = None
 
     def live():
+        if lock:
+            require(call("delivery_check", id=task["id"], run=run) == lock, "Reservation changed")
+            return
         state = call("deliveries")
-        require(not state["paused"] and state["pending"] == lock, "Delivery changed")
+        require(not state["paused"] and not state["pending"], "Delivery changed")
         fresh = next((t for t in state["tasks"] if t["id"] == task["id"]), None)
         require(fresh and fresh["version"] == task["version"]
                 and fresh["delivery_grants"] == task["delivery_grants"], "Authority changed")
@@ -65,9 +66,18 @@ def deliver(board, token, repo, *, project, branch, environment, driver=None, pr
     def request(program, op, **options):
         binding = dict(**target, op=op, run=run, nonce=secrets.token_hex(16))
         payload = dict(**binding, candidate=sha, base=base, tree=tree, source=meta, **options)
-        response = agent.run(program, payload, deadline, live)
-        require(all(response.get(k) == v for k, v in binding.items()), "Wrong adapter response")
-        return response
+
+        def validate(response):
+            nonlocal lock
+            require(all(response.get(k) == v for k, v in binding.items()), "Wrong adapter response")
+            if op == "deploy":
+                require(response.get("revision") == merged and response.get("cache") in ("purged", "absent"),
+                        "Unconfirmed deployment")
+                # The driver has exited successfully. Atomically recheck pause, reservation
+                # and rollback authority before accepting its bound receipt.
+                lock = call("observe_release", **identity, revision=merged)
+
+        return agent.run(program, payload, deadline, live, validate)
 
     def inspect(head, active=None):
         observed = request(driver, "inspect")
@@ -105,13 +115,16 @@ def deliver(board, token, repo, *, project, branch, environment, driver=None, pr
 
     try:
         if action == "merge":
-            remote = inspect(base)
+            pin(source, task)
+        tree = source.git("rev-parse", "--verify", sha + "^{tree}")
+        if action == "merge":
+            remote = inspect(base, previous)
             require(remote["candidate"] == sha and remote["ready"] is True,
                     "Unready or stale pull request")
             pin(source, task)
         else:
-            inspect(merged, base)
-            problems, baseline = check("baseline", base)
+            inspect(merged, previous)
+            problems, baseline = check("baseline", previous)
             require(not problems, "Unhealthy rollback target")
         live()
         lock = call("reserve_delivery", **identity, action=action, candidate=sha)
@@ -122,7 +135,7 @@ def deliver(board, token, repo, *, project, branch, environment, driver=None, pr
             inspect(revision)
             return finish("merged", revision, "Target head and reviewed tree confirmed")
 
-        cache = switch(base, merged)
+        cache = switch(previous, merged)
         failed, observed = check("live", merged)
         inspect(merged, merged)
         if not failed:
@@ -131,11 +144,16 @@ def deliver(board, token, repo, *, project, branch, environment, driver=None, pr
         lock = call("begin_rollback", **identity, revision=merged,
                     evidence="Failed live checks: " + ", ".join(failed))
         phase = "rollback"
-        cache = switch(merged, base)
-        problems, restored = check("restored", base)
+        cache = switch(merged, previous)
+        problems, restored = check("restored", previous)
         require(not problems and restored == baseline, "Restoration differs from baseline")
-        inspect(merged, base)
-        return finish("rolled_back", base, f"Healthy baseline restored. Cache {cache}. Observation {restored}")
+        inspect(merged, previous)
+        return finish("rolled_back", previous, f"Healthy baseline restored. Cache {cache}. Observation {restored}")
+    except StaleCandidate as exc:
+        # Only a local pin failure before reservation is safe to park automatically.
+        reason = str(exc) + ". Replan, rebuild and review on the current base."
+        call("park_candidate", id=task["id"], version=task["version"], candidate=sha, reason=reason)
+        return dict(status="failed", reason=reason, **summary)
     except (ValueError, KeyError, TypeError, RecursionError, OSError, sqlite3.Error):
         if lock:
             return dict(status="held", phase=phase, run=run, **summary)

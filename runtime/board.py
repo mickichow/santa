@@ -12,19 +12,19 @@ from pathlib import Path
 
 from . import delivery, elves, evidence
 from .rules import (ACTIONS, ACTIVE, HIGH, KINDS, LOW, MEDIUM, Invalid, decision, dependencies,
-                    expiry, identifier, path, require, risk, text, unique)
+                    expiry, identifier, path, require, restored_base, risk, text, unique)
 
 ROLES = ("owner", "wish", "santa", "workshop", "reviewer", "rudolph")
 ADMIN = {"grant", "approve", "revoke", "pause", "resume", "reset", "escalate",
-         "register", "retire", "set_lease", "prioritize", "retry_review", "reconcile"}
+         "register", "retire", "set_lease", "prioritize", "retry_review", "reconcile", "reconcile_chain"}
 WRITERS = {
     "elves": {"dispatch"},
     "owner": ADMIN | {"add", "answer", "plan", "ask"},
     "wish": {"add", "answer"},
     "santa": {"plan", "ask", "escalate"},
-    "workshop": {"claim", "submit", "stop", "escalate"},
+    "workshop": {"claim", "checkpoint", "submit", "stop", "escalate"},
     "reviewer": {"review", "escalate", "begin_review", "finish_review"},
-    "rudolph": {"record_merge", "record_live", "escalate", "reserve_delivery",
+    "rudolph": {"observe_release", "park_candidate", "record_merge", "record_live", "escalate", "reserve_delivery",
                 "begin_rollback", "finish_delivery"},
 }
 FIELDS = {
@@ -34,12 +34,14 @@ FIELDS = {
     "register": "name role fingerprint", "retire": "name", "set_lease": "seconds",
     "prioritize": "priority", "dispatch": "", "queue": "", "inbox": "",
     "escalate": "effects reason",
+    "park_candidate": "candidate reason", "checkpoint": "candidate branch base",
     "stop": "reason", "claim": "", "submit": "candidate files effects",
     "review": "candidate result evidence",
     "begin_review": "candidate", "finish_review": "candidate report", "retry_review": "",
-    "deliveries": "", "reserve_delivery": "candidate action run",
-    "begin_rollback": "run revision evidence", "finish_delivery": "run revision result evidence",
+    "deliveries": "", "delivery_check": "id run", "reserve_delivery": "candidate action run",
+    "observe_release": "run revision", "begin_rollback": "run revision evidence", "finish_delivery": "run revision result evidence",
     "reconcile": "run revision result evidence",
+    "reconcile_chain": "project branch environment chain head active evidence",
     "record_merge": "candidate branch merged_commit evidence",
     "record_live": "merged_commit environment evidence",
     "grant": "id project requester kind scope actions until",
@@ -47,7 +49,7 @@ FIELDS = {
     "revoke": "id", "pause": "", "resume": "",
     "list": "", "show": "id", "history": "", "grants": "",
 }
-TASK_OPS = {"reserve_delivery", "begin_rollback", "finish_delivery", "reconcile",
+TASK_OPS = {"observe_release", "park_candidate", "checkpoint", "reserve_delivery", "begin_rollback", "finish_delivery", "reconcile",
             "begin_review", "finish_review", "retry_review",
             "prioritize", "ask", "answer", "reset", "plan", "claim", "submit", "stop", "review", "escalate",
             "record_merge", "record_live", "approve"}
@@ -117,6 +119,9 @@ def issue_grant(state, op, data, now):
         require(action == ACTIONS.get(task["status"]) or
                 (task["status"] == "merged" and action == "rollback"), "Action unavailable for this status")
         g.update(task=task["id"], version=task["version"], actions=[action])
+        previous = restored_base(state, task)
+        if previous:
+            g["recovery"] = previous
     else:
         actions = unique(data["actions"], identifier)
         require(set(actions) <= set(ACTIONS.values()) | {"rollback"}, "Unsupported action")
@@ -155,14 +160,16 @@ def transition(state, item, op, data, now, member=None):
     elif op == "prioritize":
         require(status in {"new", "ready", "needs_answer", "failed"}, "Cannot reprioritize active work")
         require(data["priority"] != item["priority"], "Priority unchanged")
+        if status == "needs_answer":
+            item.setdefault("question_version", item["version"])
         item["priority"] = data["priority"]
     elif op == "ask":
         require(status in ("new", "ready", "failed"), "Cannot ask in this status")
-        item.update(status="needs_answer", question=text(data["question"]))
+        item.update(status="needs_answer", question=text(data["question"]), question_version=item["version"] + 1)
     elif op == "answer":
         require(status == "needs_answer", "No open question")
         item["answers"].append(dict(question=item.pop("question"), answer=text(data["answer"]),
-                                    version=item["version"]))
+                                    version=item.pop("question_version", item["version"])))
         item["status"] = "new"
     elif op == "reset":
         require(status in ACTIVE or status == "ready", "Cannot reset this status")
@@ -179,6 +186,14 @@ def transition(state, item, op, data, now, member=None):
         item.update(status="working", work_grant=grant, attempts=item["attempts"] + 1)
         if member:
             item["worker"] = member
+    elif op == "checkpoint":
+        require(status == "working" and member and not item.get("publication"),
+                "Expected active unpublished work")
+        require(not decision(state, item, now)["blockers"], "Work is blocked")
+        require(path(data["branch"]).startswith("workshop/"), "Invalid source branch")
+        item["publication"] = dict(project=state["project"], branch=data["branch"],
+                                   base=commit_id(data["base"]), candidate=commit_id(data["candidate"]),
+                                   phase="publication")
     elif op == "stop":
         require(status == "working" or (status == "ready" and member), "No assigned work")
         item.update(status="failed", reason=text(data["reason"]))
@@ -192,6 +207,12 @@ def transition(state, item, op, data, now, member=None):
         extra = set(changed) - set(item["plan"]["files"])
         found = set(effects(data["effects"])) - set(item["plan"]["effects"]) - set(item["discovered"])
         candidate = commit_id(data["candidate"])
+        if item.get("publication"):
+            record = item["publication"]
+            source = data.get("source")
+            require(isinstance(source, dict) and record["candidate"] == candidate
+                    and all(record[k] == source.get(k) for k in ("base", "branch")),
+                    "Reconcile the recorded publication first")
         if extra or found:
             # Commit the hold instead of raising and rolling it back.
             item["discovered"] = sorted(set(item["discovered"]) | found | ({"unknown"} if extra else set()))
@@ -206,6 +227,7 @@ def transition(state, item, op, data, now, member=None):
                 require("pr" not in source or (type(source["pr"]) is int and source["pr"] > 0),
                         "Invalid pull request number")
                 item["source"] = source
+            item.pop("publication", None)
             item.update(status="review", candidate=candidate, changed=changed)
     elif op == "review":
         require(status == "review" and data["candidate"] == item["candidate"], "Wrong review candidate")
@@ -216,6 +238,11 @@ def transition(state, item, op, data, now, member=None):
         require(status == "review" and item.get("review_hold"), "No pending review gap")
         item.pop("review_hold")
         item.pop("review_report")
+    elif op == "park_candidate":
+        require(status == "verified" and delivery.eligible(item) and item["candidate"] == data["candidate"],
+                "Expected the reviewed candidate")
+        authorize(state, item, "merge", now)
+        item.update(status="failed", reason=text(data["reason"]))
     elif op == "record_merge":
         require(not item.get("source"), "Use Rudolph for Workshop candidates")
         grant = authorize(state, item, "merge", now)
@@ -233,14 +260,43 @@ def transition(state, item, op, data, now, member=None):
         raise Invalid("Unsupported transition")
     if item["status"] != "working":
         item.pop("worker", None)
+    if item["status"] == "new":
+        item["depends_on"] = []
+        item.pop("plan", None)
     if item["status"] in ("ready", "new", "needs_answer"):
         for field in ("candidate", "review_evidence", "changed", "work_grant", "source",
-                      "review_report", "review_hold"):
+                      "review_report", "review_hold", "publication"):
             item.pop(field, None)
     if item["status"] in ("ready", "live"):
         item.pop("reason", None)
     item["version"] += 1
     return grant
+
+
+def restore_intake(db, tasks):
+    """Fill missing pre-runner metadata from ordered events. Reads stay side effect free."""
+    legacy = {key: t for key, t in tasks.items() if "intake_priority" not in t
+              or any("version" not in answer for answer in t["answers"])}
+    if not legacy:
+        return
+    counts = dict.fromkeys(legacy, 0)
+    for row in db.execute("SELECT body FROM events ORDER BY seq"):
+        cmd = json.loads(row[0])["command"]
+        key = cmd.get("id")
+        if key not in legacy:
+            continue
+        task = legacy[key]
+        if cmd["op"] == "add":
+            task.setdefault("intake_priority", cmd.get("priority", 3))
+        elif cmd["op"] == "answer":
+            index = counts[key]
+            require(index < len(task["answers"]) and task["answers"][index]["answer"] == cmd["answer"],
+                    "Cannot recover answers from board history")
+            task["answers"][index].setdefault("version", cmd["version"])
+            counts[key] += 1
+    for key, task in legacy.items():
+        require("intake_priority" in task and counts[key] == len(task["answers"]),
+                "Incomplete intake history for " + key)
 
 
 def apply(directory, token, request, *, clock=None):
@@ -267,11 +323,17 @@ def apply(directory, token, request, *, clock=None):
     with closing(sqlite3.connect(database, uri=True, timeout=5)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         state = json.loads(db.execute("SELECT body FROM board WHERE id=1").fetchone()[0])
-        require(state.get("schema") in (1, 2, 3, 4), "Unsupported board schema")
+        require(state.get("schema") in (1, 2, 3, 4, 5), "Unsupported board schema")
         role, member = elves.actor(state, digest(token))
         moment = clock() if clock else datetime.now(timezone.utc)
         now = int(moment.timestamp())
         tasks = state["tasks"]
+        if state["schema"] < 5 and op not in ("history", "grants"):
+            restore_intake(db, tasks)
+        if op == "delivery_check":
+            require(role == "rudolph", "Delivery role required")
+            delivery.pending(state, lookup(tasks, data["id"]), data, now)
+            return state["delivery"]
         if op == "deliveries":
             require(role in ("owner", "rudolph"), "Delivery access required")
             queue = []
@@ -282,7 +344,8 @@ def apply(directory, token, request, *, clock=None):
                     keys = delivery.grants(state, item, now)
                 except Invalid:
                     keys = {}
-                queue.append(view(state, item, now) | {"delivery_grants": keys})
+                queue.append(view(state, item, now) | {"delivery_grants": keys,
+                                                     "recovery": restored_base(state, item)})
             return {k: state[k] for k in ("project", "branch", "environment", "paused")} | {
                 "role": role, "pending": state.get("delivery"), "tasks": queue}
         if op == "queue":
@@ -312,15 +375,23 @@ def apply(directory, token, request, *, clock=None):
                     "Stale version. Read current state")
             elves.check_worker(state, item, role, member, op, ticket, now)
             if state.get("delivery", {}).get("id") == item["id"]:
-                require(op in ("begin_rollback", "finish_delivery", "reconcile"),
+                require(op in ("observe_release", "begin_rollback", "finish_delivery", "reconcile"),
                         "Reconcile pending delivery before changing this task")
         if op in ("record_merge", "record_live"):
             require(not state.get("delivery"), "Reconcile pending delivery first")
-        if op == "reserve_delivery":
+        if op == "reconcile_chain":
+            result = delivery.reconcile_chain(state, data, commit_id)
+        elif op == "reserve_delivery":
             identifier(data["run"])
             require(item.get("candidate"), "Missing candidate")
             result = delivery.reserve(state, item, data, now)
             grant = result["grants"][result["action"]]
+        elif op == "observe_release":
+            lock = delivery.pending(state, item, data, now, observing=True)
+            require(lock["action"] == "deploy" and not lock.get("observing")
+                    and data["revision"] == item["merged_commit"], "Wrong release acknowledgement")
+            lock["observing"] = True
+            result = lock
         elif op == "begin_rollback":
             lock = delivery.pending(state, item, data, now)
             require(lock["action"] == "deploy" and data["revision"] == item["merged_commit"],
@@ -380,6 +451,9 @@ def apply(directory, token, request, *, clock=None):
             grant = transition(state, item, op, data, now, member)
             result = view(state, item, now)
         # Older controllers must fail closed instead of ignoring tickets or area locks.
+        if (op in ("checkpoint", "ask", "observe_release", "park_candidate")
+                or (op == "prioritize" and item["status"] == "needs_answer")):
+            state["schema"] = 5
         if op == "register" or (op == "plan" and data["areas"]):
             state["schema"] = max(state["schema"], 2)
         if op != "dispatch" and state.get("offers"):

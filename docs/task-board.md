@@ -8,6 +8,10 @@ For automatic priority ordering, reservations and worker inboxes, see [Elves](el
 
 To operate all roles from one private text file, use the [wish list runner](wish-list.md). Initialize a fresh dedicated team with `init --team` as shown in that guide.
 
+## Upgrade an existing board
+
+Back up the stopped board and upgrade all controllers together. Formats 1–4 remain readable. A new or reprioritized question, a Workshop publication checkpoint, a parked delivery candidate or a new delivery reservation can advance storage to format 5. Older controllers refuse that format. Reads recover missing original priorities and answer versions from ordered board history. A later write persists the recovered fields. If the history is incomplete, inspect the backup before proceeding.
+
 ## Start a board
 
 Use one private local directory per repository and target. Keep the directory outside source control. The example uses a POSIX shell and a new temporary directory. For persistence, choose a protected location that survives restarts.
@@ -84,18 +88,20 @@ Use `python3 -m runtime call BOARD KEY_FILE` with a JSON request on stdin. Alter
 | Wish or owner | `add` | Stable `id`, `title`, verified `requester`, optional `priority` from 1 to 5, default 3. Lower numbers are more urgent. |
 | Santa or owner | `ask`, `plan` | `question` to park an item, or the complete plan shown above. Other tasks may continue. |
 | Wish or owner | `answer` | `answer` from the authorized requester. Returns to new for a fresh plan. |
+| Workshop | `checkpoint` | Store the assigned candidate, base and branch before a draft PR write. Read the resulting task version before submission. |
 | Workshop | `claim`, `submit` | Claim requires no extra fields. Submit requires full `candidate` commit ID, observed `files` and `effects`. Optional `source` records branch, base commit and optional PR number. |
 | Workshop | `stop` | Give a `reason` to mark assigned work failed. Before claiming, only the named recipient with its current ticket can stop an offer. |
 | Named reviewer | `begin_review`, `finish_review` | [Check It Twice](check-it-twice.md) binds both calls to the ticket and candidate. The final report includes cases and an independent assessment. |
 | Owner | `retry_review` | Release a parked evidence gap for a fresh review after resolving the cause. |
 | Reviewer | `review` | Manual candidates without source metadata only. Exact `candidate`, `result` of verified or failed, and sanitized `evidence`. |
 | Owner or Rudolph | `deliveries` | Read the pending reservation and eligible review records. |
-| Rudolph | `reserve_delivery`, `begin_rollback`, `finish_delivery` | [Rudolph](rudolph.md) reserves the exact task version and records confirmed delivery or recovery. |
+| Rudolph | `reserve_delivery`, `observe_release`, `begin_rollback`, `finish_delivery` | [Rudolph](rudolph.md) reserves the exact task version and records confirmed delivery or recovery. |
+| Owner | `reconcile_chain` | [Resolve legacy overlapping merges](rudolph.md#repair-a-stranded-board-from-an-older-controller) against an independently confirmed target and baseline. |
 | Owner | `reconcile` | Resolve uncertain writes only after checking external state. |
 | Rudolph | `record_merge` | Manual candidates only. Verified `candidate`, target `branch`, full `merged_commit` and `evidence`. |
 | Rudolph | `record_live` | Manual candidates only. Exact `merged_commit`, target `environment` and `evidence` from a live observation. |
 | Owner, Santa, Workshop, reviewer or Rudolph | `escalate` | Nonempty `effects` and `reason`. Immediately stop and report new hazards. |
-| Owner | `reset` | `reason`. Clears active work or readiness before replanning. |
+| Owner | `reset` | `reason`. Clears the previous plan and dependencies before replanning. Discovered risks remain in force. |
 | Owner | `grant`, `approve`, `revoke` | See examples above. |
 | Owner | `pause`, `resume`, `grants`, `history` | No extra fields. History contains successful commands, actor roles and decisions used. |
 
