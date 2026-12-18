@@ -6,6 +6,8 @@ Run `python3 -m runtime.demo` from the checkout for a temporary simulation using
 
 For automatic priority ordering, reservations and worker inboxes, see [Elves](elves.md). The commands below use the original manual roles on a new board.
 
+To operate all roles from one private text file, use the [wish list runner](wish-list.md). Initialize a fresh dedicated team with `init --team` as shown in that guide.
+
 ## Start a board
 
 Use one private local directory per repository and target. Keep the directory outside source control. The example uses a POSIX shell and a new temporary directory. For persistence, choose a protected location that survives restarts.

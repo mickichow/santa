@@ -37,7 +37,7 @@ def executable(folder, name, source):
     return str(path)
 
 
-def prepare(folder, *, fixture=None):
+def prepare(folder, *, fixture=None, empty=False):
     repo, board = folder / "checkout", folder / "board"
     repo.mkdir()
     project = "demo/atlas"
@@ -64,6 +64,10 @@ def prepare(folder, *, fixture=None):
     git("-c", "user.name=Demo", "-c", "user.email=demo", "-c", "commit.gpgSign=false",
         "commit", "-qm", "Start")
     init(board, project, environment="sandbox")
+    if empty:
+        from .flow import setup_team
+        setup_team(board)
+        return dict(board=board, project=project, repo=repo), git, send
     for role, name in (("elves", "router"), ("workshop", "north"), ("reviewer", "check")):
         enroll(board, key("owner"), role, name)
     expiry = datetime.now(timezone.utc) + timedelta(hours=1)

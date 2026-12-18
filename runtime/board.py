@@ -161,7 +161,8 @@ def transition(state, item, op, data, now, member=None):
         item.update(status="needs_answer", question=text(data["question"]))
     elif op == "answer":
         require(status == "needs_answer", "No open question")
-        item["answers"].append(dict(question=item.pop("question"), answer=text(data["answer"])))
+        item["answers"].append(dict(question=item.pop("question"), answer=text(data["answer"]),
+                                    version=item["version"]))
         item["status"] = "new"
     elif op == "reset":
         require(status in ACTIVE or status == "ready", "Cannot reset this status")
@@ -362,7 +363,8 @@ def apply(directory, token, request, *, clock=None):
             key = identifier(data["id"])
             require(key not in tasks, "Task ID already used")
             item = dict(id=key, title=text(data["title"]), requester=identifier(data["requester"]),
-                        priority=data["priority"], status="new", version=1, attempts=0,
+                        priority=data["priority"], intake_priority=data["priority"],
+                        status="new", version=1, attempts=0,
                         answers=[], discovered=[], depends_on=[])
             tasks[key] = item
             result = view(state, item, now)
