@@ -51,8 +51,8 @@ new → ready → working → review → verified → merged → live
 
 | Risk | Examples | Standing authority available |
 | --- | --- | --- |
-| Low | Isolated, reversible `copy`, `layout` or `isolated_fix` | Explicitly listed `work`, `merge`, `deploy` |
-| Medium | `feature`, `refactor`, `dependency` | `work` only. Merge and deploy require separate owner decisions. |
+| Low | Isolated, reversible `copy`, `layout` or `isolated_fix` | Explicitly listed `work`, `merge`, `deploy`, `rollback` |
+| Medium | `feature`, `refactor`, `dependency` | `work` only. Merge, deployment and rollback require separate owner decisions. |
 | Medium | A shared change otherwise classified as a low-risk kind | Single-task approval only |
 | High | Sensitive effects, unknown risk or irreversible change | Single-task approval for each action |
 
@@ -87,8 +87,11 @@ Use `python3 -m runtime call BOARD KEY_FILE` with a JSON request on stdin. Alter
 | Named reviewer | `begin_review`, `finish_review` | [Check It Twice](check-it-twice.md) binds both calls to the ticket and candidate. The final report includes cases and an independent assessment. |
 | Owner | `retry_review` | Release a parked evidence gap for a fresh review after resolving the cause. |
 | Reviewer | `review` | Manual candidates without source metadata only. Exact `candidate`, `result` of verified or failed, and sanitized `evidence`. |
-| Rudolph | `record_merge` | Verified `candidate`, target `branch`, full `merged_commit` and `evidence`. |
-| Rudolph | `record_live` | Exact `merged_commit`, target `environment` and `evidence` from a live observation. |
+| Owner or Rudolph | `deliveries` | Read the pending reservation and eligible review records. |
+| Rudolph | `reserve_delivery`, `begin_rollback`, `finish_delivery` | [Rudolph](rudolph.md) reserves the exact task version and records confirmed delivery or recovery. |
+| Owner | `reconcile` | Resolve uncertain writes only after checking external state. |
+| Rudolph | `record_merge` | Manual candidates only. Verified `candidate`, target `branch`, full `merged_commit` and `evidence`. |
+| Rudolph | `record_live` | Manual candidates only. Exact `merged_commit`, target `environment` and `evidence` from a live observation. |
 | Owner, Santa, Workshop, reviewer or Rudolph | `escalate` | Nonempty `effects` and `reason`. Immediately stop and report new hazards. |
 | Owner | `reset` | `reason`. Clears active work or readiness before replanning. |
 | Owner | `grant`, `approve`, `revoke` | See examples above. |
@@ -100,6 +103,6 @@ A new file or impact at submission sends the task back to `new` and raises its r
 
 This is a local foundation for a **trusted controller**. Keep the database and all generated role keys inaccessible to untrusted agents and repository code. A host should authenticate callers, select the appropriate key itself and expose only scoped operations. Anyone who controls the board directory or controller can bypass this local boundary. A role key alone cannot prove that two different people or sessions performed the work.
 
-The host must verify requester identity, derive actual paths and effects from trusted observations, inspect review evidence and independently verify external state. Never derive authority from wish text. The board records attestations and checks their shape and bindings. It cannot authenticate a Git commit or contact a deployment target. Grant decisions do not issue external capabilities. A future executor must enforce permissions and reconcile uncertain side effects before retrying.
+The host must verify requester identity, derive actual paths and effects from trusted observations, inspect review evidence and independently verify external state. Never derive authority from wish text. The board records attestations and checks their shape and bindings. It cannot authenticate a Git commit or contact a deployment target. Grant decisions do not issue external capabilities. The [Rudolph runner](rudolph.md) requires independent review and separate rollback authority before automatic deployment. A restored task records `rolled_back` and blocks new dependent work.
 
 Elves can schedule local work. The optional [Workshop runner](workshop.md) consumes named assignments and starts coding agents. The board itself remains local. Use a single local filesystem and one board per target. To run the offline tests use `python3 -m unittest discover -s evals -p test_foundation.py`.

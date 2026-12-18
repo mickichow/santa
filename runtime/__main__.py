@@ -13,6 +13,7 @@ from .elves import MEMBER_ROLES
 from .watch import watch
 from .workshop import work
 from .review import review
+from .rudolph import deliver
 
 
 def main():
@@ -58,35 +59,52 @@ def main():
     build.add_argument("--timeout", type=int, default=300, help="Seconds for agent and check combined")
     build.add_argument("--attempts", type=int, default=3, help="Lifetime claim limit per wish")
     build.add_argument("--draft-pr", metavar="OWNER/REPO", help="Also push and open draft PRs here")
+    release = sub.add_parser("rudolph", help="Preview or execute an authorized delivery step")
+    release.add_argument("board", type=Path)
+    release.add_argument("key_file", type=Path)
+    release.add_argument("repo", type=Path)
+    for field in ("project", "branch", "environment"):
+        release.add_argument("--" + field, required=True)
+    release.add_argument("--driver", help="Absolute path to the host delivery adapter")
+    release.add_argument("--probe", help="Absolute path to a separate live probe")
+    release.add_argument("--task", help="Limit to this task ID")
+    release.add_argument("--execute", action="store_true", help="Allow authorized writes")
+    release.add_argument("--interval", type=int, help="Poll every N seconds")
+    release.add_argument("--timeout", type=int, default=300)
     args = parser.parse_args()
     try:
         if args.command == "init":
             result = init(args.board, args.project, args.branch, args.environment)
         elif args.command == "enroll":
             result = enroll(args.board, args.key_file.read_text().strip(), args.role, args.name)
-        elif args.command in ("workshop", "check-it-twice"):
+        elif args.command in ("workshop", "check-it-twice", "rudolph"):
             signal.signal(signal.SIGTERM, signal.default_int_handler)
             if args.interval is not None and args.interval < 1:
                 raise ValueError("Poll interval must be positive")
             token = args.key_file.read_text().strip()
-            if args.command == "workshop":
+            if args.command == "rudolph":
+                run = deliver
+                options = dict(branch=args.branch, environment=args.environment, driver=args.driver,
+                               probe=args.probe, task_id=args.task, execute=args.execute)
+            elif args.command == "workshop":
                 run = work
                 options = dict(check=args.check, attempts=args.attempts, draft_pr=args.draft_pr)
             else:
                 run = review
                 options = dict(probe=args.probe)
+            if run is not deliver:
+                options.update(program=args.agent or args.codex, codex=args.codex is not None, model=args.model)
             previous = None
             while True:
                 result = run(args.board, token, args.repo, project=args.project,
-                             program=args.agent or args.codex, codex=args.codex is not None,
-                             model=args.model, timeout=args.timeout, **options)
+                             timeout=args.timeout, **options)
                 if result != previous:
                     print(json.dumps(result), flush=True)
                     previous = result
-                if result["status"] in ("held", "occupied", "stale"):
+                if result["status"] in ("held", "occupied", "stale", "rolled_back", "preflight_failed"):
                     return 1
                 if args.interval is None:
-                    if run is review and result["status"] == "review":
+                    if result["status"] in ("review", "blocked") and run is not work:
                         return 2
                     return int(result["status"] in ("failed", "new"))
                 time.sleep(args.interval)

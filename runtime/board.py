@@ -10,13 +10,13 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import elves, evidence
+from . import delivery, elves, evidence
 from .rules import (ACTIONS, ACTIVE, HIGH, KINDS, LOW, MEDIUM, Invalid, decision, dependencies,
                     expiry, identifier, path, require, risk, text, unique)
 
 ROLES = ("owner", "wish", "santa", "workshop", "reviewer", "rudolph")
 ADMIN = {"grant", "approve", "revoke", "pause", "resume", "reset", "escalate",
-         "register", "retire", "set_lease", "prioritize", "retry_review"}
+         "register", "retire", "set_lease", "prioritize", "retry_review", "reconcile"}
 WRITERS = {
     "elves": {"dispatch"},
     "owner": ADMIN | {"add", "answer", "plan", "ask"},
@@ -24,7 +24,8 @@ WRITERS = {
     "santa": {"plan", "ask", "escalate"},
     "workshop": {"claim", "submit", "stop", "escalate"},
     "reviewer": {"review", "escalate", "begin_review", "finish_review"},
-    "rudolph": {"record_merge", "record_live", "escalate"},
+    "rudolph": {"record_merge", "record_live", "escalate", "reserve_delivery",
+                "begin_rollback", "finish_delivery"},
 }
 FIELDS = {
     "add": "id title requester priority",
@@ -36,6 +37,9 @@ FIELDS = {
     "stop": "reason", "claim": "", "submit": "candidate files effects",
     "review": "candidate result evidence",
     "begin_review": "candidate", "finish_review": "candidate report", "retry_review": "",
+    "deliveries": "", "reserve_delivery": "candidate action run",
+    "begin_rollback": "run revision evidence", "finish_delivery": "run revision result evidence",
+    "reconcile": "run revision result evidence",
     "record_merge": "candidate branch merged_commit evidence",
     "record_live": "merged_commit environment evidence",
     "grant": "id project requester kind scope actions until",
@@ -43,7 +47,8 @@ FIELDS = {
     "revoke": "id", "pause": "", "resume": "",
     "list": "", "show": "id", "history": "", "grants": "",
 }
-TASK_OPS = {"begin_review", "finish_review", "retry_review",
+TASK_OPS = {"reserve_delivery", "begin_rollback", "finish_delivery", "reconcile",
+            "begin_review", "finish_review", "retry_review",
             "prioritize", "ask", "answer", "reset", "plan", "claim", "submit", "stop", "review", "escalate",
             "record_merge", "record_live", "approve"}
 
@@ -109,11 +114,12 @@ def issue_grant(state, op, data, now):
     if one:
         task = state["tasks"][data["id"]]
         action = identifier(data["action"])
-        require(action == ACTIONS.get(task["status"]), "Action unavailable for this status")
+        require(action == ACTIONS.get(task["status"]) or
+                (task["status"] == "merged" and action == "rollback"), "Action unavailable for this status")
         g.update(task=task["id"], version=task["version"], actions=[action])
     else:
         actions = unique(data["actions"], identifier)
-        require(set(actions) <= set(ACTIONS.values()), "Unsupported action")
+        require(set(actions) <= set(ACTIONS.values()) | {"rollback"}, "Unsupported action")
         require(identifier(data["kind"]) in LOW | MEDIUM, "No standing grant for a high-risk kind")
         if data["kind"] in MEDIUM:
             require(actions == ["work"], "Medium risk allows standing work only")
@@ -210,12 +216,14 @@ def transition(state, item, op, data, now, member=None):
         item.pop("review_hold")
         item.pop("review_report")
     elif op == "record_merge":
+        require(not item.get("source"), "Use Rudolph for Workshop candidates")
         grant = authorize(state, item, "merge", now)
         require(data["branch"] == state["branch"] and item["candidate"] == data["candidate"],
                 "Wrong branch or candidate")
         item.update(status="merged", merged_commit=commit_id(data["merged_commit"]),
                     merge_evidence=text(data["evidence"]))
     elif op == "record_live":
+        require(not item.get("source"), "Use Rudolph for Workshop candidates")
         grant = authorize(state, item, "deploy", now)
         require(data["environment"] == state["environment"] and
                 data["merged_commit"] == item["merged_commit"], "Wrong environment or revision")
@@ -258,11 +266,24 @@ def apply(directory, token, request, *, clock=None):
     with closing(sqlite3.connect(database, uri=True, timeout=5)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         state = json.loads(db.execute("SELECT body FROM board WHERE id=1").fetchone()[0])
-        require(state.get("schema") in (1, 2, 3), "Unsupported board schema")
+        require(state.get("schema") in (1, 2, 3, 4), "Unsupported board schema")
         role, member = elves.actor(state, digest(token))
         moment = clock() if clock else datetime.now(timezone.utc)
         now = int(moment.timestamp())
         tasks = state["tasks"]
+        if op == "deliveries":
+            require(role in ("owner", "rudolph"), "Delivery access required")
+            queue = []
+            for item in tasks.values():
+                if item["status"] not in ("verified", "merged") or not delivery.eligible(item):
+                    continue
+                try:
+                    keys = delivery.grants(state, item, now)
+                except Invalid:
+                    keys = {}
+                queue.append(view(state, item, now) | {"delivery_grants": keys})
+            return {k: state[k] for k in ("project", "branch", "environment", "paused")} | {
+                "role": role, "pending": state.get("delivery"), "tasks": queue}
         if op == "queue":
             require(role in ("owner", "elves"), "Owner or Elves required")
             return elves.schedule(state, now, commit=False)
@@ -289,14 +310,35 @@ def apply(directory, token, request, *, clock=None):
             require(type(data["version"]) is int and data["version"] == item["version"],
                     "Stale version. Read current state")
             elves.check_worker(state, item, role, member, op, ticket, now)
-        if op in ("begin_review", "finish_review"):
+            if state.get("delivery", {}).get("id") == item["id"]:
+                require(op in ("begin_rollback", "finish_delivery", "reconcile"),
+                        "Reconcile pending delivery before changing this task")
+        if op in ("record_merge", "record_live"):
+            require(not state.get("delivery"), "Reconcile pending delivery first")
+        if op == "reserve_delivery":
+            identifier(data["run"])
+            require(item.get("candidate"), "Missing candidate")
+            result = delivery.reserve(state, item, data, now)
+            grant = result["grants"][result["action"]]
+        elif op == "begin_rollback":
+            lock = delivery.pending(state, item, data, now)
+            require(lock["action"] == "deploy" and data["revision"] == item["merged_commit"],
+                    "Rollback must target the observed failed release")
+            lock["action"] = "rollback"
+            item["failed_live_check"] = text(data["evidence"])
+            grant = lock["grants"]["rollback"]
+            result = lock
+        elif op in ("finish_delivery", "reconcile"):
+            delivery.finish(state, item, data, now, commit_id, owner=op == "reconcile")
+            result = view(state, item, now)
+        elif op in ("begin_review", "finish_review"):
             require(member and item.get("source") and item["status"] == "review"
                     and data["candidate"] == item["candidate"], "Expected assigned Workshop commit")
             offer = state["offers"][item["id"]]
             if op == "begin_review":
                 require(not offer.get("checking"), "Review already started")
                 offer["checking"] = True
-                state["schema"] = 3
+                state["schema"] = max(state["schema"], 3)
             else:
                 require(offer.get("checking"), "Start a fresh review first")
                 evidence.record(item, data["report"], member, ticket)
