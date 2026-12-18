@@ -10,12 +10,15 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import elves
 from .rules import (ACTIONS, ACTIVE, HIGH, KINDS, LOW, MEDIUM, Invalid, decision, dependencies,
                     expiry, identifier, path, require, risk, text, unique)
 
 ROLES = ("owner", "wish", "santa", "workshop", "reviewer", "rudolph")
-ADMIN = {"grant", "approve", "revoke", "pause", "resume", "reset", "escalate"}
+ADMIN = {"grant", "approve", "revoke", "pause", "resume", "reset", "escalate",
+         "register", "retire", "set_lease", "prioritize"}
 WRITERS = {
+    "elves": {"dispatch"},
     "owner": ADMIN | {"add", "answer", "plan", "ask"},
     "wish": {"add", "answer"},
     "santa": {"plan", "ask", "escalate"},
@@ -26,7 +29,9 @@ WRITERS = {
 FIELDS = {
     "add": "id title requester priority",
     "ask": "question", "answer": "answer", "reset": "reason",
-    "plan": "kind files effects isolated reversible outcome proof preserve depends_on",
+    "plan": "kind files effects isolated reversible outcome proof preserve depends_on areas",
+    "register": "name role fingerprint", "retire": "name", "set_lease": "seconds",
+    "prioritize": "priority", "dispatch": "", "queue": "", "inbox": "",
     "escalate": "effects reason",
     "claim": "", "submit": "candidate files effects",
     "review": "candidate result evidence",
@@ -37,7 +42,7 @@ FIELDS = {
     "revoke": "id", "pause": "", "resume": "",
     "list": "", "show": "id", "history": "", "grants": "",
 }
-TASK_OPS = {"ask", "answer", "reset", "plan", "claim", "submit", "review", "escalate",
+TASK_OPS = {"prioritize", "ask", "answer", "reset", "plan", "claim", "submit", "review", "escalate",
             "record_merge", "record_live", "approve"}
 
 
@@ -124,6 +129,7 @@ def set_plan(state, item, data):
     dependencies(state["tasks"], item["id"], parents)
     item["depends_on"] = parents
     item["plan"] = dict(kind=data["kind"], files=unique(data["files"], path),
+                        areas=unique(data["areas"], identifier, allow_empty=True),
                         effects=effects(data["effects"]), isolated=data["isolated"],
                         reversible=data["reversible"], outcome=text(data["outcome"]),
                         proof=text(data["proof"]), preserve=text(data["preserve"]))
@@ -133,11 +139,15 @@ def set_plan(state, item, data):
         item["discovered"] = sorted(set(item["discovered"]) | set(reasons))
 
 
-def transition(state, item, op, data, now):
+def transition(state, item, op, data, now, member=None):
     status = item["status"]
     grant = None
     if op == "plan":
         set_plan(state, item, data)
+    elif op == "prioritize":
+        require(status in {"new", "ready", "needs_answer", "failed"}, "Cannot reprioritize active work")
+        require(data["priority"] != item["priority"], "Priority unchanged")
+        item["priority"] = data["priority"]
     elif op == "ask":
         require(status in ("new", "ready", "failed"), "Cannot ask in this status")
         item.update(status="needs_answer", question=text(data["question"]))
@@ -158,6 +168,8 @@ def transition(state, item, op, data, now):
     elif op == "claim":
         grant = authorize(state, item, "work", now)
         item.update(status="working", work_grant=grant, attempts=item["attempts"] + 1)
+        if member:
+            item["worker"] = member
     elif op == "submit":
         require(status == "working", "No active work")
         grant = item["work_grant"]
@@ -191,6 +203,8 @@ def transition(state, item, op, data, now):
         item.update(status="live", live_evidence=text(data["evidence"]))
     else:
         raise Invalid("Unsupported transition")
+    if item["status"] != "working":
+        item.pop("worker", None)
     if item["status"] in ("ready", "new", "needs_answer"):
         for field in ("candidate", "review_evidence", "changed", "work_grant"):
             item.pop(field, None)
@@ -208,6 +222,11 @@ def apply(directory, token, request, *, clock=None):
     require(op in FIELDS, "Unknown command")
     if op == "add":
         data.setdefault("priority", 3)
+    if op in ("add", "prioritize"):
+        require(type(data.get("priority")) is int and 1 <= data["priority"] <= 5, "Priority must be 1–5")
+    if op == "plan":
+        data.setdefault("areas", [])
+    ticket = data.pop("ticket", None) if op in ("claim", "plan", "ask", "review") else None
     fields = set(FIELDS[op].split())
     if op in TASK_OPS:
         fields.update({"id", "version"})
@@ -216,12 +235,19 @@ def apply(directory, token, request, *, clock=None):
     with closing(sqlite3.connect(database, uri=True, timeout=5)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         state = json.loads(db.execute("SELECT body FROM board WHERE id=1").fetchone()[0])
-        require(state.get("schema") == 1, "Unsupported board schema")
-        role = state["keys"].get(digest(token))
-        require(role is not None, "Invalid board credential")
+        require(state.get("schema") in (1, 2), "Unsupported board schema")
+        role, member = elves.actor(state, digest(token))
         moment = clock() if clock else datetime.now(timezone.utc)
         now = int(moment.timestamp())
         tasks = state["tasks"]
+        if op == "queue":
+            require(role in ("owner", "elves"), "Owner or Elves required")
+            return elves.schedule(state, now, commit=False)
+        if op == "inbox":
+            require(role in elves.LANES.values(), "Worker required")
+            return elves.inbox(state, member, now)
+        if op in ("show", "list"):
+            require(member is None, "Use your assigned inbox or the queue")
         if op == "show":
             return view(state, lookup(tasks, data["id"]), now)
         if op == "list":
@@ -233,16 +259,31 @@ def apply(directory, token, request, *, clock=None):
                 return [json.loads(row[0]) for row in db.execute("SELECT body FROM events ORDER BY seq")]
             return list(state["grants"].values())
         require(op in WRITERS[role], "Action denied for this role")
-        require(not state["paused"] or op in ADMIN, "Board paused")
+        require(not state["paused"] or op in ADMIN or op == "dispatch", "Board paused")
         grant = None
         if op in TASK_OPS:
             item = lookup(tasks, data["id"])
             require(type(data["version"]) is int and data["version"] == item["version"],
                     "Stale version. Read current state")
-        if op == "add":
+            elves.check_worker(state, item, role, member, op, ticket, now)
+        if op == "dispatch":
+            result = elves.schedule(state, now, commit=True)
+            if not result["created"] and not result["removed"]:
+                return result
+        elif op == "register":
+            fingerprint = data["fingerprint"]
+            require(re.fullmatch(r"[a-f0-9]{64}", text(fingerprint)), "Expected a SHA-256 digest")
+            result = elves.register(state, data["name"], identifier(data["role"]), fingerprint)
+        elif op == "retire":
+            result = elves.retire(state, data["name"])
+        elif op == "set_lease":
+            require(type(data["seconds"]) is int and 1 <= data["seconds"] <= 86400,
+                    "Lease must be between 1 and 86400 seconds")
+            state["lease_seconds"] = data["seconds"]
+            result = {"seconds": data["seconds"]}
+        elif op == "add":
             key = identifier(data["id"])
             require(key not in tasks, "Task ID already used")
-            require(type(data["priority"]) is int and 1 <= data["priority"] <= 5, "Priority must be 1–5")
             item = dict(id=key, title=text(data["title"]), requester=identifier(data["requester"]),
                         priority=data["priority"], status="new", version=1, attempts=0,
                         answers=[], discovered=[], depends_on=[])
@@ -257,10 +298,33 @@ def apply(directory, token, request, *, clock=None):
             state["paused"] = op == "pause"
             result = {"paused": state["paused"]}
         else:
-            grant = transition(state, item, op, data, now)
+            grant = transition(state, item, op, data, now, member)
             result = view(state, item, now)
-        event = dict(at=moment.isoformat(), role=role, command=request, grant_used=grant,
+        # Older controllers must fail closed instead of ignoring tickets or area locks.
+        if op == "register" or (op == "plan" and data["areas"]):
+            state["schema"] = 2
+        if op != "dispatch" and state.get("offers"):
+            state["offers"] = elves.current(state, now)
+        event = dict(at=moment.isoformat(), role=role, member=member, command=request, grant_used=grant,
                      status=result.get("status"), version=result.get("version"))
+        if op == "dispatch":
+            event.update(created=result["created"], removed=result["removed"])
         db.execute("UPDATE board SET body=? WHERE id=1", (json.dumps(state),))
         db.execute("INSERT INTO events(body) VALUES (?)", (json.dumps(event),))
         return result
+
+
+def enroll(directory, owner_token, role, name):
+    """Provision one named slot. Only the key fingerprint enters the database."""
+    identifier(name)
+    apply(directory, owner_token, {"op": "grants"})  # Authenticate before creating a key file.
+    target = Path(directory) / ("member-" + name + ".key")
+    token = secrets.token_hex(32)
+    with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+        f.write(token + "\n")
+    try:
+        return apply(directory, owner_token, dict(op="register", name=name, role=role,
+                                                   fingerprint=digest(token)))
+    except (Invalid, sqlite3.Error):
+        target.unlink()
+        raise

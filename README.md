@@ -57,11 +57,17 @@ A copyable draft and permission to post are separate. Missing or truncated cover
 
 Approve the exact preview and destination after review. A comment requires its own approval for the specific issue and text. [The publication guard](skills/santa/references/publish.md) applies across tools. For drafting, use read-only host permissions. For posting, require host confirmation for writes on **every** enabled route, including CLI, API and MCP. A shell hook alone cannot enforce this. Keep sensitive evidence private.
 
-## Try the local task board
+## Elves · Watch and assign wishes
 
-From a checkout with Python 3.9 or newer, run `python3 -m runtime.demo`. The demo uses temporary data and makes no network calls. It shows a typo with standing approval, a dependent task waiting for merge and a permission change held for its owner.
+[Elves](docs/elves.md) watches the local [task board](docs/task-board.md). It offers new wishes to Santa, approved work to Workshop and submitted candidates to a reviewer. Priorities run from 1 to 5. A task waiting for an answer, approval, dependency or busy area does not block unrelated work.
 
-The optional [task board](docs/task-board.md) persists status, risk, dependencies and scoped approvals in SQLite. A trusted host supplies task facts and records evidence. No background worker, GitHub write, merge or deployment runs automatically. Installing either drafting skill alone leaves the board disabled.
+Try it from a checkout with Python 3.9 or newer.
+
+```sh
+python3 -m runtime.elves_demo
+```
+
+The demo uses temporary data. The real watcher runs only when started explicitly. It assigns work to local inboxes. It does not launch agents, edit code, poll GitHub, merge or deploy. Installing a drafting skill alone leaves the board and watcher disabled.
 
 ## Install or update
 

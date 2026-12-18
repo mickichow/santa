@@ -99,15 +99,22 @@ def dependencies(tasks, current, parents):
             pending.extend(tasks[key].get("depends_on", []))
 
 
+def conflict(left, right):
+    for field in ("files", "areas"):
+        protected = {value.casefold() for value in left["plan"].get(field, [])}
+        if any(value.casefold() in protected for value in right["plan"].get(field, [])):
+            return True
+    return False
+
+
 def blockers(state, item):
     result = []
     for key in item.get("depends_on", []):
         if state["tasks"][key]["status"] not in ("merged", "live"):
             result.append("dependency:" + key)
     if item["status"] == "ready":
-        files = {f.casefold() for f in item["plan"]["files"]}
         for key, other in state["tasks"].items():
-            if other["status"] in ACTIVE and any(f.casefold() in files for f in other["plan"]["files"]):
+            if other["status"] in ACTIVE and conflict(item, other):
                 result.append("busy:" + key)
     return result
 
