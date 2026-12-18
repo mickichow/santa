@@ -39,7 +39,7 @@ Use `--model` to select a Codex model, or replace `--codex` with `--agent` and a
 - The agent receives only the task brief, answers, plan and committed text for the planned files. It proposes edits over standard output. Task data never supplies executable names or shell commands.
 - The host check sees the exact proposed text, including unchanged planned files. Unexpected paths or new effects cause replanning at higher risk. A failed check blocks branch creation. A positive check is supplied evidence only.
 - Workshop builds a commit through a temporary Git index and checks the actual diff paths and whitespace. It creates a fresh `workshop/job-…` branch only if the base is unchanged. The checkout, real index and target branch stay in place.
-- On success the board records the base, branch, candidate commit, changed paths and optional PR number. Elves can offer the exact candidate to a reviewer. Review is still pending.
+- On success the board records the base, branch, candidate commit, changed paths and optional PR number. Elves can offer the exact candidate to a reviewer. Review is still pending. Run [Check It Twice](check-it-twice.md) to test the candidate.
 
 This version handles up to 32 regular UTF-8 files. Input and edited text each have a 256 KiB combined limit. Creation is allowed at planned paths. Deletion, binary edits, links, submodules, mode changes and selected sensitive paths including Git metadata, GitHub configuration and environment files are unsupported.
 

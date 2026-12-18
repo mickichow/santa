@@ -45,6 +45,8 @@ W1 waits on `approval:work`. Only the owner can issue an [applicable grant](task
 
 Run a [Workshop worker](workshop.md#run-a-worker) for each coding slot you want to serve. It reads the offer and claims the ticket itself. Leave manual claims to manual workers.
 
+A [review worker](check-it-twice.md#run-a-reviewer) consumes Workshop candidates. Evidence gaps wait for owner retry. Other wishes can continue.
+
 ## Keep watching
 
 ```sh
@@ -59,7 +61,7 @@ This foreground process polls every ten seconds by default. It prints one JSON l
 | --- | --- | --- |
 | `new` | Santa | Use the ticket to `plan` or `ask`. An answer returns the task to planning. |
 | `ready` | Workshop | Use the ticket to `claim`. Only that worker may `submit` the resulting working version. |
-| `review` | Reviewer | Use the ticket to `review` the exact candidate with independent evidence. |
+| `review` | Reviewer | Use [Check It Twice](check-it-twice.md) for Workshop commits. Review manual candidates with the ticket and independent evidence. |
 | Waiting, failed or blocked | No automatic retry of started work | Resolve the reason, then let the next poll reassess. |
 | Verified or merged | Outside Elves | Delivery permissions and actual external evidence remain separate. |
 

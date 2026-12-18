@@ -37,7 +37,7 @@ def executable(folder, name, source):
     return str(path)
 
 
-def prepare(folder):
+def prepare(folder, *, fixture=None):
     repo, board = folder / "checkout", folder / "board"
     repo.mkdir()
     project = "demo/atlas"
@@ -54,20 +54,25 @@ def prepare(folder):
 
     git("init", "-q", "-b", "main")
     git("remote", "add", "origin", "https://github.com/" + project + ".git")
-    (repo / "labels.py").write_text('def label(n):\n    return "1 item" if n == 1 else f"{n} itemss"\n')
-    git("add", "labels.py")
+    fixture = fixture or dict(path="labels.py", title="Fix the plural label",
+                              content='def label(n):\n    return "1 item" if n == 1 else f"{n} itemss"\n',
+                              outcome="Correct itemss to items only", preserve="Keep 1 item and all formatting",
+                              proof="Check labels for 0, 1 and 2")
+    path = fixture["path"]
+    (repo / path).write_text(fixture["content"])
+    git("add", path)
     git("-c", "user.name=Demo", "-c", "user.email=demo", "-c", "commit.gpgSign=false",
         "commit", "-qm", "Start")
     init(board, project)
     for role, name in (("elves", "router"), ("workshop", "north"), ("reviewer", "check")):
         enroll(board, key("owner"), role, name)
     expiry = datetime.now(timezone.utc) + timedelta(hours=1)
-    send("owner", "grant", id="labels", project=project, requester="editor", scope="labels.py",
+    send("owner", "grant", id="labels", project=project, requester="editor", scope=path,
          actions=["work"], kind="isolated_fix", until=expiry.strftime("%Y-%m-%dT%H:%M:%SZ"))
-    send("wish", "add", id="W1", title="Fix the plural label", requester="editor")
-    send("owner", "plan", id="W1", version=1, files=["labels.py"], effects=[], depends_on=[],
-         kind="isolated_fix", isolated=True, reversible=True, outcome="Correct itemss to items only",
-         preserve="Keep 1 item and all formatting", proof="Check labels for 0, 1 and 2")
+    send("wish", "add", id="W1", title=fixture["title"], requester="editor")
+    send("owner", "plan", id="W1", version=1, files=[path], effects=[], depends_on=[],
+         kind="isolated_fix", isolated=True, reversible=True, outcome=fixture["outcome"],
+         preserve=fixture["preserve"], proof=fixture["proof"])
     send("member-router", "dispatch")
     settings = dict(board=board, token=key("member-north"), repo=repo, project=project,
                     program=executable(folder, "agent", AGENT), check=executable(folder, "check", CHECK))

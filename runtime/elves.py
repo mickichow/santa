@@ -3,7 +3,7 @@
 from .rules import conflict, decision, identifier, require
 
 LANES = {"new": "santa", "ready": "workshop", "review": "reviewer"}
-REPLIES = {"new": {"ask", "plan"}, "ready": {"claim", "stop"}, "review": {"review"}}
+REPLIES = {"new": {"ask", "plan"}, "ready": {"claim", "stop"}, "review": {"review", "begin_review", "finish_review"}}
 MEMBER_ROLES = set(LANES.values()) | {"elves"}
 
 
@@ -110,6 +110,8 @@ def schedule(state, now, *, commit):
         gate = decision(state, task, now)
         role = LANES.get(status)
         reasons = list(gate["blockers"])
+        if status == "review" and task.get("review_hold"):
+            reasons.append("review_evidence_needed")
         if not role:
             reasons.append(status)
         if role == "workshop":

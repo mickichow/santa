@@ -75,6 +75,12 @@ The demo uses temporary data. The real watcher runs only when started explicitly
 
 Try `python3 -m runtime.workshop_demo` for an offline exercise with a stand-in agent, a real Git branch and a reviewer handoff. The [worker guide](docs/workshop.md#run-a-worker) covers Codex, custom agents, checks and stopping safely.
 
+## Check It Twice · Test the candidate
+
+[A fresh reviewer](docs/check-it-twice.md) selects checks and evaluates independent observations against the issue. It gets the committed files without Workshop’s explanation. Missing proof keeps the task in review. Only confirmed behavior can count toward verification.
+
+Run `python3 -m runtime.review_demo` to see two changes pass the same label check. One breaks the link. The [optional Chromium exercise](docs/check-it-twice.md#optional-chromium-exercise) tests the actual click.
+
 ## Install or update
 
 Choose a reviewed revision of [this repository](https://github.com/mickichow/santa). Copy the full commit SHA from its commit page. Pinning keeps an update from changing the instructions unnoticed.

@@ -84,7 +84,9 @@ Use `python3 -m runtime call BOARD KEY_FILE` with a JSON request on stdin. Alter
 | Wish or owner | `answer` | `answer` from the authorized requester. Returns to new for a fresh plan. |
 | Workshop | `claim`, `submit` | Claim requires no extra fields. Submit requires full `candidate` commit ID, observed `files` and `effects`. Optional `source` records branch, base commit and optional PR number. |
 | Workshop | `stop` | Give a `reason` to mark assigned work failed. Before claiming, only the named recipient with its current ticket can stop an offer. |
-| Reviewer | `review` | Exact `candidate`, `result` of verified or failed, and sanitized `evidence`. |
+| Named reviewer | `begin_review`, `finish_review` | [Check It Twice](check-it-twice.md) binds both calls to the ticket and candidate. The final report includes cases and an independent assessment. |
+| Owner | `retry_review` | Release a parked evidence gap for a fresh review after resolving the cause. |
+| Reviewer | `review` | Manual candidates without source metadata only. Exact `candidate`, `result` of verified or failed, and sanitized `evidence`. |
 | Rudolph | `record_merge` | Verified `candidate`, target `branch`, full `merged_commit` and `evidence`. |
 | Rudolph | `record_live` | Exact `merged_commit`, target `environment` and `evidence` from a live observation. |
 | Owner, Santa, Workshop, reviewer or Rudolph | `escalate` | Nonempty `effects` and `reason`. Immediately stop and report new hazards. |
