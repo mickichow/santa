@@ -10,20 +10,20 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import elves
+from . import elves, evidence
 from .rules import (ACTIONS, ACTIVE, HIGH, KINDS, LOW, MEDIUM, Invalid, decision, dependencies,
                     expiry, identifier, path, require, risk, text, unique)
 
 ROLES = ("owner", "wish", "santa", "workshop", "reviewer", "rudolph")
 ADMIN = {"grant", "approve", "revoke", "pause", "resume", "reset", "escalate",
-         "register", "retire", "set_lease", "prioritize"}
+         "register", "retire", "set_lease", "prioritize", "retry_review"}
 WRITERS = {
     "elves": {"dispatch"},
     "owner": ADMIN | {"add", "answer", "plan", "ask"},
     "wish": {"add", "answer"},
     "santa": {"plan", "ask", "escalate"},
     "workshop": {"claim", "submit", "stop", "escalate"},
-    "reviewer": {"review", "escalate"},
+    "reviewer": {"review", "escalate", "begin_review", "finish_review"},
     "rudolph": {"record_merge", "record_live", "escalate"},
 }
 FIELDS = {
@@ -35,6 +35,7 @@ FIELDS = {
     "escalate": "effects reason",
     "stop": "reason", "claim": "", "submit": "candidate files effects",
     "review": "candidate result evidence",
+    "begin_review": "candidate", "finish_review": "candidate report", "retry_review": "",
     "record_merge": "candidate branch merged_commit evidence",
     "record_live": "merged_commit environment evidence",
     "grant": "id project requester kind scope actions until",
@@ -42,7 +43,8 @@ FIELDS = {
     "revoke": "id", "pause": "", "resume": "",
     "list": "", "show": "id", "history": "", "grants": "",
 }
-TASK_OPS = {"prioritize", "ask", "answer", "reset", "plan", "claim", "submit", "stop", "review", "escalate",
+TASK_OPS = {"begin_review", "finish_review", "retry_review",
+            "prioritize", "ask", "answer", "reset", "plan", "claim", "submit", "stop", "review", "escalate",
             "record_merge", "record_live", "approve"}
 
 
@@ -200,8 +202,13 @@ def transition(state, item, op, data, now, member=None):
             item.update(status="review", candidate=candidate, changed=changed)
     elif op == "review":
         require(status == "review" and data["candidate"] == item["candidate"], "Wrong review candidate")
+        require(not item.get("source"), "Workshop candidates require independent checks")
         require(data["result"] in ("verified", "failed"), "Only verified or failed resolves a review")
         item.update(status=data["result"], review_evidence=text(data["evidence"]))
+    elif op == "retry_review":
+        require(status == "review" and item.get("review_hold"), "No pending review gap")
+        item.pop("review_hold")
+        item.pop("review_report")
     elif op == "record_merge":
         grant = authorize(state, item, "merge", now)
         require(data["branch"] == state["branch"] and item["candidate"] == data["candidate"],
@@ -218,7 +225,8 @@ def transition(state, item, op, data, now, member=None):
     if item["status"] != "working":
         item.pop("worker", None)
     if item["status"] in ("ready", "new", "needs_answer"):
-        for field in ("candidate", "review_evidence", "changed", "work_grant", "source"):
+        for field in ("candidate", "review_evidence", "changed", "work_grant", "source",
+                      "review_report", "review_hold"):
             item.pop(field, None)
     if item["status"] in ("ready", "live"):
         item.pop("reason", None)
@@ -238,7 +246,8 @@ def apply(directory, token, request, *, clock=None):
         require(type(data.get("priority")) is int and 1 <= data["priority"] <= 5, "Priority must be 1–5")
     if op == "plan":
         data.setdefault("areas", [])
-    ticket = data.pop("ticket", None) if op in ("claim", "plan", "ask", "review", "stop") else None
+    ticket = data.pop("ticket", None) if op in ("claim", "plan", "ask", "review", "stop",
+                                                "begin_review", "finish_review") else None
     fields = set(FIELDS[op].split())
     if op == "submit" and "source" in data:
         fields.add("source")
@@ -249,7 +258,7 @@ def apply(directory, token, request, *, clock=None):
     with closing(sqlite3.connect(database, uri=True, timeout=5)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         state = json.loads(db.execute("SELECT body FROM board WHERE id=1").fetchone()[0])
-        require(state.get("schema") in (1, 2), "Unsupported board schema")
+        require(state.get("schema") in (1, 2, 3), "Unsupported board schema")
         role, member = elves.actor(state, digest(token))
         moment = clock() if clock else datetime.now(timezone.utc)
         now = int(moment.timestamp())
@@ -280,7 +289,19 @@ def apply(directory, token, request, *, clock=None):
             require(type(data["version"]) is int and data["version"] == item["version"],
                     "Stale version. Read current state")
             elves.check_worker(state, item, role, member, op, ticket, now)
-        if op == "dispatch":
+        if op in ("begin_review", "finish_review"):
+            require(member and item.get("source") and item["status"] == "review"
+                    and data["candidate"] == item["candidate"], "Expected assigned Workshop commit")
+            offer = state["offers"][item["id"]]
+            if op == "begin_review":
+                require(not offer.get("checking"), "Review already started")
+                offer["checking"] = True
+                state["schema"] = 3
+            else:
+                require(offer.get("checking"), "Start a fresh review first")
+                evidence.record(item, data["report"], member, ticket)
+            result = view(state, item, now)
+        elif op == "dispatch":
             result = elves.schedule(state, now, commit=True)
             if not result["created"] and not result["removed"]:
                 return result
@@ -316,7 +337,7 @@ def apply(directory, token, request, *, clock=None):
             result = view(state, item, now)
         # Older controllers must fail closed instead of ignoring tickets or area locks.
         if op == "register" or (op == "plan" and data["areas"]):
-            state["schema"] = 2
+            state["schema"] = max(state["schema"], 2)
         if op != "dispatch" and state.get("offers"):
             state["offers"] = elves.current(state, now)
         event = dict(at=moment.isoformat(), role=role, member=member, command=request, grant_used=grant,

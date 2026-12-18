@@ -47,7 +47,7 @@ class Candidate:
             raise Invalid("Git operation failed: " + args[0]) from None
         return result.stdout if raw else result.stdout.decode().strip()
 
-    def read(self, files, parents):
+    def read(self, files, parents, *, revision=None):
         for commit in parents.values():
             require(commit, "Missing prerequisite commit")
             self.git("merge-base", "--is-ancestor", commit, self.base)
@@ -63,7 +63,7 @@ class Candidate:
                             for p in parts), "Protected path")
             for i in range(1, len(parts) + 1):
                 prefix = "/".join(parts[:i])
-                entry = self.git("ls-tree", "-z", self.base, "--", prefix, raw=True)
+                entry = self.git("ls-tree", "-z", revision or self.base, "--", prefix, raw=True)
                 if not entry:
                     before[path] = None
                     break

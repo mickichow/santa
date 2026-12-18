@@ -1,4 +1,4 @@
-"""One bounded coding session or host check. Data enters through stdin only."""
+"""One bounded agent session or host check. Data enters through stdin only."""
 
 import json
 import os
@@ -19,21 +19,25 @@ def executable(program):
     return str(path)
 
 
-def codex_command(binary, folder, model):
+def edit_schema():
     edit = dict(type="object", additionalProperties=False, required=["path", "content"],
                 properties={"path": {"type": "string"}, "content": {"type": "string"}})
-    schema = dict(type="object", additionalProperties=False, required=["edits", "effects"],
-                  properties={"edits": dict(type="array", items=edit),
-                              "effects": dict(type="array", items={"type": "string"})})
-    (folder / "response.json").write_text(json.dumps(schema))
+    return dict(type="object", additionalProperties=False, required=["edits", "effects"],
+                properties={"edits": dict(type="array", items=edit),
+                            "effects": dict(type="array", items={"type": "string"})})
+
+
+def codex_command(binary, folder, model, schema):
+    (folder / "response.json").write_text(json.dumps(schema or edit_schema()))
     return [binary, "exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only",
             "--ignore-user-config", "--no-subagents", "--disable", "apps", "--disable", "plugins",
             "--disable", "hooks", "--disable", "shell_tool", "--disable", "unified_exec",
+            *(["--disable", "memories", "--disable", "external_agent_memory_import"] if schema else []),
             "-c", 'web_search="disabled"', "--output-schema", "response.json",
             "--output-last-message", "reply.json", *(["--model", model] if model else []), "-"]
 
 
-def run(program, payload, deadline, live, *, codex=False, model=None):
+def run(program, payload, deadline, live, *, codex=False, model=None, schema=None):
     """Run a trusted adapter in an empty directory. Isolation is the host's responsibility."""
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
@@ -41,7 +45,7 @@ def run(program, payload, deadline, live, *, codex=False, model=None):
         command = [program]
         output = folder / "output"
         if codex:
-            command = codex_command(program, folder, model)
+            command = codex_command(program, folder, model, schema)
             env["CODEX_HOME"] = os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))
             output = folder / "reply.json"
         request = folder / "input"
