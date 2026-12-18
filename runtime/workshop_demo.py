@@ -63,7 +63,7 @@ def prepare(folder, *, fixture=None):
     git("add", path)
     git("-c", "user.name=Demo", "-c", "user.email=demo", "-c", "commit.gpgSign=false",
         "commit", "-qm", "Start")
-    init(board, project)
+    init(board, project, environment="sandbox")
     for role, name in (("elves", "router"), ("workshop", "north"), ("reviewer", "check")):
         enroll(board, key("owner"), role, name)
     expiry = datetime.now(timezone.utc) + timedelta(hours=1)

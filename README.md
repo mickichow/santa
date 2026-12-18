@@ -81,6 +81,12 @@ Try `python3 -m runtime.workshop_demo` for an offline exercise with a stand-in a
 
 Run `python3 -m runtime.review_demo` to see two changes pass the same label check. One breaks the link. The [optional Chromium exercise](docs/check-it-twice.md#optional-chromium-exercise) tests the actual click.
 
+## Rudolph · Deliver and check the release
+
+[Rudolph](docs/rudolph.md) can merge an independently verified candidate, deploy it through a project adapter and check the served version. A confirmed regression triggers an authorized rollback. Uncertain results stop delivery for inspection.
+
+Try `python3 -m runtime.rudolph_demo` for two offline runs with Git, a local HTTP site and cache invalidation. The first change goes live in the sandbox. The second restores the previous version.
+
 ## Install or update
 
 Choose a reviewed revision of [this repository](https://github.com/mickichow/santa). Copy the full commit SHA from its commit page. Pinning keeps an update from changing the instructions unnoticed.
