@@ -1,0 +1,266 @@
+"""A transactional local board for a trusted host, independent of GitHub."""
+
+import hashlib
+import json
+import os
+import re
+import secrets
+import sqlite3
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .rules import (ACTIONS, ACTIVE, HIGH, KINDS, LOW, MEDIUM, Invalid, decision, dependencies,
+                    expiry, identifier, path, require, risk, text, unique)
+
+ROLES = ("owner", "wish", "santa", "workshop", "reviewer", "rudolph")
+ADMIN = {"grant", "approve", "revoke", "pause", "resume", "reset", "escalate"}
+WRITERS = {
+    "owner": ADMIN | {"add", "answer", "plan", "ask"},
+    "wish": {"add", "answer"},
+    "santa": {"plan", "ask", "escalate"},
+    "workshop": {"claim", "submit", "escalate"},
+    "reviewer": {"review", "escalate"},
+    "rudolph": {"record_merge", "record_live", "escalate"},
+}
+FIELDS = {
+    "add": "id title requester priority",
+    "ask": "question", "answer": "answer", "reset": "reason",
+    "plan": "kind files effects isolated reversible outcome proof preserve depends_on",
+    "escalate": "effects reason",
+    "claim": "", "submit": "candidate files effects",
+    "review": "candidate result evidence",
+    "record_merge": "candidate branch merged_commit evidence",
+    "record_live": "merged_commit environment evidence",
+    "grant": "id project requester kind scope actions until",
+    "approve": "approval project action until",
+    "revoke": "id", "pause": "", "resume": "",
+    "list": "", "show": "id", "history": "", "grants": "",
+}
+TASK_OPS = {"ask", "answer", "reset", "plan", "claim", "submit", "review", "escalate",
+            "record_merge", "record_live", "approve"}
+
+
+def digest(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def init(directory, project, branch="main", environment="production"):
+    """Initialize a fresh private directory. Never replace an existing board."""
+    root = Path(directory)
+    parts = project.split("/")
+    require(len(parts) == 2 and all(identifier(p) for p in parts), "Expected owner/repository")
+    state = dict(schema=1, project=project, branch=path(branch), environment=identifier(environment),
+                 paused=False, tasks={}, grants={}, keys={})
+    root.mkdir(mode=0o700, exist_ok=False)
+    for role in ROLES:
+        token = secrets.token_hex(32)
+        state["keys"][digest(token)] = role
+        with os.fdopen(os.open(root / (role + ".key"), os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                              0o600), "w") as f:
+            f.write(token + "\n")
+    with closing(sqlite3.connect(root / "state.sqlite3")) as db, db:
+        db.execute("CREATE TABLE board (id INTEGER PRIMARY KEY CHECK (id=1), body TEXT NOT NULL)")
+        db.execute("CREATE TABLE events (seq INTEGER PRIMARY KEY, body TEXT NOT NULL)")
+        db.execute("INSERT INTO board VALUES (1, ?)", (json.dumps(state),))
+    return dict(project=project, branch=branch, environment=environment, roles=ROLES)
+
+
+def commit_id(value):
+    require(re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", text(value)), "Use a full commit ID")
+    return value
+
+
+def effects(values):
+    result = unique(values, identifier, allow_empty=True)
+    require(set(result) <= HIGH, "Unknown effect. Use unknown to require owner review")
+    return result
+
+
+def view(state, item, now):
+    return {**item, "decision": decision(state, item, now)}
+
+
+def lookup(items, key):
+    require(identifier(key) in items, "Unknown ID")
+    return items[key]
+
+
+def authorize(state, task, action, now):
+    result = decision(state, task, now)
+    require(result["action"] == action, "Action unavailable for this status")
+    require(result["allowed"], "Blocked: " + ", ".join(result["blockers"]))
+    return result["grant"]
+
+
+def issue_grant(state, op, data, now):
+    require(data["project"] == state["project"], "Wrong project")
+    one = op == "approve"
+    key = identifier(data["approval" if one else "id"])
+    require(key not in state["grants"], "Grant ID already used")
+    g = dict(id=key, project=state["project"], revoked=False, expires=expiry(data["until"], now))
+    if one:
+        task = state["tasks"][data["id"]]
+        action = identifier(data["action"])
+        require(action == ACTIONS.get(task["status"]), "Action unavailable for this status")
+        g.update(task=task["id"], version=task["version"], actions=[action])
+    else:
+        actions = unique(data["actions"], identifier)
+        require(set(actions) <= set(ACTIONS.values()), "Unsupported action")
+        require(identifier(data["kind"]) in LOW | MEDIUM, "No standing grant for a high-risk kind")
+        if data["kind"] in MEDIUM:
+            require(actions == ["work"], "Medium risk allows standing work only")
+        g.update(kind=data["kind"], scope=path(data["scope"]), actions=actions,
+                 requester=identifier(data["requester"]))
+    state["grants"][key] = g
+    return g
+
+
+def set_plan(state, item, data):
+    require(item["status"] in {"new", "ready", "failed"}, "Cannot plan in this status")
+    require(identifier(data["kind"]) in KINDS, "Unknown kind")
+    require(all(type(data[k]) is bool for k in ("isolated", "reversible")), "Expected booleans")
+    parents = unique(data["depends_on"], identifier, allow_empty=True)
+    dependencies(state["tasks"], item["id"], parents)
+    item["depends_on"] = parents
+    item["plan"] = dict(kind=data["kind"], files=unique(data["files"], path),
+                        effects=effects(data["effects"]), isolated=data["isolated"],
+                        reversible=data["reversible"], outcome=text(data["outcome"]),
+                        proof=text(data["proof"]), preserve=text(data["preserve"]))
+    item["status"] = "ready"
+    level, reasons = risk(item)
+    if level == "high":
+        item["discovered"] = sorted(set(item["discovered"]) | set(reasons))
+
+
+def transition(state, item, op, data, now):
+    status = item["status"]
+    grant = None
+    if op == "plan":
+        set_plan(state, item, data)
+    elif op == "ask":
+        require(status in ("new", "ready", "failed"), "Cannot ask in this status")
+        item.update(status="needs_answer", question=text(data["question"]))
+    elif op == "answer":
+        require(status == "needs_answer", "No open question")
+        item["answers"].append(dict(question=item.pop("question"), answer=text(data["answer"])))
+        item["status"] = "new"
+    elif op == "reset":
+        require(status in ACTIVE or status == "ready", "Cannot reset this status")
+        item.update(status="new", reason=text(data["reason"]))
+    elif op == "escalate":
+        require(status in ACTIVE or status in ("ready", "merged"), "Cannot escalate this status")
+        reported = effects(data["effects"])
+        require(reported, "Name an effect or use unknown")
+        item["discovered"] = sorted(set(item["discovered"]) | set(reported))
+        # Never erase a merge that already happened. Hold the remaining deployment.
+        item.update(status="merged" if status == "merged" else "new", reason=text(data["reason"]))
+    elif op == "claim":
+        grant = authorize(state, item, "work", now)
+        item.update(status="working", work_grant=grant, attempts=item["attempts"] + 1)
+    elif op == "submit":
+        require(status == "working", "No active work")
+        grant = item["work_grant"]
+        authority = state["grants"][grant]
+        require(not authority["revoked"] and authority["expires"] > now,
+                "Work authority expired or revoked. Owner reset required")
+        changed = unique(data["files"], path)
+        extra = set(changed) - set(item["plan"]["files"])
+        found = set(effects(data["effects"])) - set(item["plan"]["effects"]) - set(item["discovered"])
+        candidate = commit_id(data["candidate"])
+        if extra or found:
+            # Commit the hold instead of raising and rolling it back.
+            item["discovered"] = sorted(set(item["discovered"]) | found | ({"unknown"} if extra else set()))
+            item.update(status="new", reason="Scope or risk changed. Replan before continuing")
+        else:
+            item.update(status="review", candidate=candidate, changed=changed)
+    elif op == "review":
+        require(status == "review" and data["candidate"] == item["candidate"], "Wrong review candidate")
+        require(data["result"] in ("verified", "failed"), "Only verified or failed resolves a review")
+        item.update(status=data["result"], review_evidence=text(data["evidence"]))
+    elif op == "record_merge":
+        grant = authorize(state, item, "merge", now)
+        require(data["branch"] == state["branch"] and item["candidate"] == data["candidate"],
+                "Wrong branch or candidate")
+        item.update(status="merged", merged_commit=commit_id(data["merged_commit"]),
+                    merge_evidence=text(data["evidence"]))
+    elif op == "record_live":
+        grant = authorize(state, item, "deploy", now)
+        require(data["environment"] == state["environment"] and
+                data["merged_commit"] == item["merged_commit"], "Wrong environment or revision")
+        item.update(status="live", live_evidence=text(data["evidence"]))
+    else:
+        raise Invalid("Unsupported transition")
+    if item["status"] in ("ready", "new", "needs_answer"):
+        for field in ("candidate", "review_evidence", "changed", "work_grant"):
+            item.pop(field, None)
+    if item["status"] in ("ready", "live"):
+        item.pop("reason", None)
+    item["version"] += 1
+    return grant
+
+
+def apply(directory, token, request, *, clock=None):
+    """Run one JSON command. Read decisions are advisory. Mutations recheck under lock."""
+    require(isinstance(request, dict), "Expected a JSON object")
+    data = request.copy()
+    op = identifier(data.pop("op", None))
+    require(op in FIELDS, "Unknown command")
+    if op == "add":
+        data.setdefault("priority", 3)
+    fields = set(FIELDS[op].split())
+    if op in TASK_OPS:
+        fields.update({"id", "version"})
+    require(set(data) == fields, "Expected fields: " + ", ".join(sorted(fields)))
+    database = (Path(directory) / "state.sqlite3").resolve().as_uri() + "?mode=rw"
+    with closing(sqlite3.connect(database, uri=True, timeout=5)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        state = json.loads(db.execute("SELECT body FROM board WHERE id=1").fetchone()[0])
+        require(state.get("schema") == 1, "Unsupported board schema")
+        role = state["keys"].get(digest(token))
+        require(role is not None, "Invalid board credential")
+        moment = clock() if clock else datetime.now(timezone.utc)
+        now = int(moment.timestamp())
+        tasks = state["tasks"]
+        if op == "show":
+            return view(state, lookup(tasks, data["id"]), now)
+        if op == "list":
+            return {k: state[k] for k in ("project", "branch", "environment", "paused")} | {
+                "tasks": [view(state, t, now) for t in tasks.values()]}
+        if op in ("history", "grants"):
+            require(role == "owner", "Owner required")
+            if op == "history":
+                return [json.loads(row[0]) for row in db.execute("SELECT body FROM events ORDER BY seq")]
+            return list(state["grants"].values())
+        require(op in WRITERS[role], "Action denied for this role")
+        require(not state["paused"] or op in ADMIN, "Board paused")
+        grant = None
+        if op in TASK_OPS:
+            item = lookup(tasks, data["id"])
+            require(type(data["version"]) is int and data["version"] == item["version"],
+                    "Stale version. Read current state")
+        if op == "add":
+            key = identifier(data["id"])
+            require(key not in tasks, "Task ID already used")
+            require(type(data["priority"]) is int and 1 <= data["priority"] <= 5, "Priority must be 1–5")
+            item = dict(id=key, title=text(data["title"]), requester=identifier(data["requester"]),
+                        priority=data["priority"], status="new", version=1, attempts=0,
+                        answers=[], discovered=[], depends_on=[])
+            tasks[key] = item
+            result = view(state, item, now)
+        elif op in ("grant", "approve"):
+            result = issue_grant(state, op, data, moment)
+        elif op == "revoke":
+            result = lookup(state["grants"], data["id"])
+            result["revoked"] = True
+        elif op in ("pause", "resume"):
+            state["paused"] = op == "pause"
+            result = {"paused": state["paused"]}
+        else:
+            grant = transition(state, item, op, data, now)
+            result = view(state, item, now)
+        event = dict(at=moment.isoformat(), role=role, command=request, grant_used=grant,
+                     status=result.get("status"), version=result.get("version"))
+        db.execute("UPDATE board SET body=? WHERE id=1", (json.dumps(state),))
+        db.execute("INSERT INTO events(body) VALUES (?)", (json.dumps(event),))
+        return result
