@@ -9,7 +9,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from runtime.copy_proof import check
+from runtime.copy_proof import check, requested
 from runtime.flow import run
 
 from runtime.board import apply
@@ -315,6 +315,12 @@ class SleighTest(unittest.TestCase):
         item = self.owner("list")["tasks"][0]
         self.assertEqual(item["status"], "needs_answer")
         with self.wishes.open("a") as out:
+            out.write(item["id"] + "/" + str(item["question_version"]) + " | Wait, use another word\n")
+        self.cli("run", self.profile, "--execute")
+        item = self.owner("list")["tasks"][0]
+        self.assertEqual(item["status"], "needs_answer")
+        self.assertEqual(item["attempts"], 0)
+        with self.wishes.open("a") as out:
             out.write(item["id"] + "/" + str(item["question_version"]) + " | " + WISH[2:] + "\n")
         self.cli("run", self.profile, "--execute")
         self.assertEqual(self.owner("list")["tasks"][0]["status"], "verified")
@@ -357,3 +363,9 @@ class SleighTest(unittest.TestCase):
         preview = self.cli(*self.options, "--file", "README.md")
         self.assertEqual(preview["findings"]["skipped_names"], 1)
         self.assertEqual(preview["profile"]["files"], ["README.md"])
+
+    def test_latest_answer_never_falls_back_to_original_instructions(self):
+        issue = dict(title=WISH[2:], answers=[dict(answer='Replace "Hlep" with "' + "x" * 121 + '"')])
+        self.assertEqual(requested(issue), ("Hlep", "x" * 121, None))
+        issue["answers"].append(dict(answer="That was not the intended correction"))
+        self.assertIsNone(requested(issue))

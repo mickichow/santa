@@ -12,18 +12,16 @@ CASES = {"replacement": ("outcome", "Read the requested replacement in the commi
 
 
 def correction(title):
-    phrase = r'["“]([^"“”\n]{1,120})["”]'
+    phrase = r'["“]([^"“”\n]{1,500})["”]'
     match = re.fullmatch(r'(?:replace|ret|skift) ' + phrase + r' (?:with|til|med) ' + phrase
                          + r'(?: (?:in|i) ([a-z0-9_./-]+?))?[.]?', title, re.I)
     return match.groups() if match else None
 
 
 def requested(issue):
-    for answer in reversed(issue.get("answers", [])):
-        edit = correction(answer["answer"])
-        if edit:
-            return edit
-    return correction(issue["title"])
+    # A clarification supersedes the earlier request even when it needs another question.
+    answers = issue.get("answers", [])
+    return correction(answers[-1]["answer"] if answers else issue["title"])
 
 
 def check(data):
