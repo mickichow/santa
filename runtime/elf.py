@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-from . import autopilot, board, flow, wishlist
+from . import autopilot, board, flow, migrations, wishlist
 from .candidate import Candidate
 from .review import StaleCandidate, pin
 from .rules import Invalid, require, reversible
@@ -140,6 +140,9 @@ def diagnose(home, repair=False, live=False, installing=False):
             merges[task["id"]] = f'{task["decision"]["risk"]} risk, {undo}. Affected files include ' + ", ".join(plan["files"])
     record = json.loads((home / "sleigh.json").read_text())
     policy = record.get("autopilot")
+    migration = migrations.status(home, record)
+    if migration and migration != "verified" and not installing:
+        issues.append("Read back the pending migration" if migration == "pending" else "Preview and approve migration")
     require(not live or policy and (policy["mode"] == "site" or policy.get("app", {}).get("url")),
             "Use --live with a configured site or application host")
     details = {}
@@ -169,6 +172,7 @@ def diagnose(home, repair=False, live=False, installing=False):
                 provider = app["infrastructure"].get("provider")
                 if provider:
                     details.update(provider=provider["kind"], origins=len(provider["origins"]),
+                                   pipeline="managed" if "pipeline" in provider else "external",
                                    outbox=str(home / "outbox"))
         if ("site" in policy or "app" in policy) and not state.get("delivery"):
             details["serving"] = autopilot.readback(policy, copy, tasks, network=live)
@@ -180,7 +184,7 @@ def diagnose(home, repair=False, live=False, installing=False):
     statuses = {t["id"]: t["status"] for t in tasks}
     if details.get("mode") == "stage" or details.get("destination") == "private staging":
         statuses = {key: "staged" if value == "live" else value for key, value in statuses.items()}
-    return dict(status="blocked" if issues else "ready", issues=issues, repaired=repaired,
+    return dict(status="blocked" if issues else "ready", issues=issues, repaired=repaired, migration=migration,
                 project=cfg["project"], branch=cfg["branch"], revision=copy.base, running=busy,
                 wishlist=str(cfg["wishlist"]), report=str(home / "STATUS.md"), pending=len(pending),
                 tasks=statuses, active_grants=active, merge_risk=merges,

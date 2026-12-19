@@ -204,6 +204,8 @@ def receipt(home, record):
     policy = record["autopilot"]
     if "app" in policy:
         require(report["tests"] == policy["app"]["tests"] and report["baseline"] == report["restored"]
+                and report.get("pipeline_dry_run", False) == ("pipeline" in policy["app"].get(
+                    "infrastructure", {}).get("provider", {}))
                 and report.get("sqlite") == policy["app"].get("sqlite")
                 and report.get("baseline_reads", []) == sorted(policy["app"].get("infrastructure", {}))
                 and re.fullmatch("[a-f0-9]{64}", report["baseline"]) and report["trial"] != report["baseline"],

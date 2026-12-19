@@ -285,6 +285,8 @@ def setup(args):
     except BaseException:
         shutil.rmtree(home)
         raise
+    if result.get("migration"):
+        return result | dict(status="awaiting_migration", smoke="passed", reused=False)
     if record["watch"]:
         result = start(home)
     return result | dict(smoke="passed", reused=False)

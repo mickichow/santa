@@ -9,7 +9,7 @@ import sys
 import time
 
 from .board import apply, enroll, init
-from . import flow, elf, sleigh
+from . import flow, elf, migrations, sleigh
 from .elves import MEMBER_ROLES
 from .watch import watch
 from .workshop import work
@@ -49,6 +49,11 @@ def main():
                       help="Exercise two committed SQL files in disposable SQLite databases")
     ride.add_argument("--resume-on-login", action="store_true", help="Register this Autopilot for future logins")
     ride.add_argument("--apply", metavar="CODE", help="Apply this exact preview")
+    migration = sub.add_parser("migrate", help="Rehearse or approve one configured, bounded database expansion")
+    migration.add_argument("home", type=Path)
+    modes = migration.add_mutually_exclusive_group()
+    modes.add_argument("--apply", metavar="CODE", help="Approve the exact rehearsed production copy")
+    modes.add_argument("--reconcile", action="store_true", help="Read back a pending migration without repeating it")
     health = sub.add_parser("elf-check", help="Inspect a private Sleigh Ride workspace")
     health.add_argument("home", type=Path)
     actions = health.add_mutually_exclusive_group()
@@ -119,9 +124,14 @@ def main():
     release.add_argument("--timeout", type=int, default=300)
     args = parser.parse_args()
     try:
-        if args.command in ("sleigh-ride", "elf-check"):
+        if args.command in ("sleigh-ride", "elf-check", "migrate"):
             try:
-                result = sleigh.setup(args) if args.command == "sleigh-ride" else elf.elf_check(args)
+                if args.command == "migrate":
+                    result = migrations.run(args.home, args.apply, args.reconcile)
+                    if args.apply and not result.get("reused") and not (args.home / "suspended").exists():
+                        result["running"] = elf.start(args.home)["running"]
+                else:
+                    result = sleigh.setup(args) if args.command == "sleigh-ride" else elf.elf_check(args)
             except (ValueError, KeyError, TypeError, IndexError, OSError, sqlite3.Error) as exc:
                 reason = str(exc) if isinstance(exc, sleigh.Invalid) else "Check paths, permissions and private configuration"
                 result = dict(status="blocked", issues=[reason])

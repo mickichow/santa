@@ -77,7 +77,11 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
         from .elf import managed, snapshot as board_snapshot
         require(markdown and Path(filename).resolve() == home / "runner.json", "Use the managed runner")
         managed(home)
-        installed = json.loads((home / "sleigh.json").read_text()).get("autopilot")
+        from .migrations import status as migration_status
+        record = json.loads((home / "sleigh.json").read_text())
+        require(not execute or migration_status(home, record) in (None, "verified"),
+                "Finish the approved migration before processing wishes")
+        installed = record.get("autopilot")
         application = bool(installed and "app" in installed)
         if delivery:
             policy = installed
@@ -146,7 +150,7 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
                         from .providers import handoff, waiting
                         source = Candidate(repo, cfg["project"], cfg["branch"])
                         handoff(app, source, upcoming["candidate"])
-                        if waiting(app, upcoming["candidate"]):
+                        if "pipeline" not in app["infrastructure"]["provider"] and waiting(app, upcoming["candidate"]):
                             return {"status": "awaiting_staging", "revision": upcoming["candidate"]}
                         if stop_requested():
                             return {"status": "stopped"}

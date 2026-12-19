@@ -1,4 +1,4 @@
-"""Owner-defined promotion targets and read-only database contracts."""
+"""Owner-defined promotion targets, database contracts and trusted clients."""
 
 from hashlib import sha256
 import json
@@ -40,6 +40,8 @@ def invoke(settings, argv, environment):
                                 **environment), stdin=subprocess.DEVNULL, capture_output=True,
                                 timeout=25, check=True)
         require(len(result.stdout) <= 1024 * 1024, "Oversized integration response")
+        if argv[:2] == ["lambda", "update-function-code"] and "--dry-run" in argv and not result.stdout.strip():
+            return {}
         return json.loads(result.stdout)
     except (OSError, ValueError, subprocess.SubprocessError):
         raise Invalid("Integration command failed or returned incomplete evidence") from None
@@ -75,6 +77,10 @@ def settings(filename, app, original, home):
     if "provider" in data:
         p = data["provider"]
         common = {"kind", "staging", "origins", "credentials"}
+        if "pipeline" in p:
+            from .staging import validate
+            validate(p, external)
+            common.add("pipeline")
         require(app["url"] is None and isinstance(p, dict) and isinstance(p["origins"], list)
                 and 1 <= len(p["origins"]) <= 4, "Select a single provider and up to four live origins")
         sites = [origin(v).lower() for v in [p["staging"], *p["origins"]]]
@@ -96,6 +102,8 @@ def settings(filename, app, original, home):
     if "database" in data:
         db = data["database"]
         common = {"kind", "columns"}
+        if "migration" in db:
+            common.add("migration")
         columns = db["columns"]
         require(isinstance(columns, dict) and 1 <= len(columns) <= 32, "Declare required tables")
         for table, fields in columns.items():
@@ -122,6 +130,9 @@ def settings(filename, app, original, home):
                 require(re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}", db["host"]), "Invalid PostgreSQL host")
                 db["ca_digest"] = sha256(external(db["ca"]).read_bytes()).hexdigest()
             db.update(binary("psql", original))
+        if "migration" in db:
+            from .migrations import validate
+            validate(db, external)
     return data
 
 
@@ -141,24 +152,34 @@ def catalog(db):
                 return result
         except sqlite3.Error:
             raise Invalid("Cannot read the SQLite schema") from None
-    env = dict(PGPASSFILE=str(private(db["credentials"])), PGCONNECT_TIMEOUT="5",
-               PGOPTIONS="-c default_transaction_read_only=on -c statement_timeout=5000 -c search_path=pg_catalog")
-    if db["ca"]:
-        ca = private(db["ca"])
-        require(sha256(ca.read_bytes()).hexdigest() == db["ca_digest"], "Database CA changed")
-        env.update(PGSSLMODE="verify-full", PGSSLROOTCERT=str(ca))
+    args, env = postgres_client(db, db["user"], db["credentials"])
     tables = ",".join("'" + short(k) + "'" for k in db["columns"])
     schema = short(db["schema"])
     sql = ("BEGIN READ ONLY; SELECT coalesce(json_object_agg(table_name, cols), '{}'::json) FROM "
            "(SELECT table_name, json_object_agg(column_name, data_type) AS cols FROM information_schema.columns "
            f"WHERE table_schema='{schema}' AND table_name IN ({tables}) GROUP BY table_name) AS t; COMMIT")
-    return invoke(db, ["-X", "-w", "-qAt", "-v", "ON_ERROR_STOP=1", "-h", db["host"], "-p", str(db["port"]),
-                       "-U", db["user"], "-d", db["database"], "-c", sql], env)
+    return invoke(db, [*args, "-c", sql], env)
 
 
-def database(app):
+def postgres_client(db, user, credentials):
+    env = dict(PGPASSFILE=str(private(credentials)), PGCONNECT_TIMEOUT="5",
+               PGOPTIONS="-c default_transaction_read_only=on -c statement_timeout=5000 -c search_path=pg_catalog")
+    if db["ca"]:
+        ca = private(db["ca"])
+        require(sha256(ca.read_bytes()).hexdigest() == db["ca_digest"], "Database CA changed")
+        env.update(PGSSLMODE="verify-full", PGSSLROOTCERT=str(ca))
+    return ["-X", "-w", "-qAt", "-v", "ON_ERROR_STOP=1", "-h", db["host"], "-p", str(db["port"]),
+            "-U", user, "-d", db["database"]], env
+
+
+def database(app, migrated=False):
     db = app.get("infrastructure", {}).get("database")
     if db:
         fields = catalog(db)
+        if migrated and "migration" in db:
+            plan = db["migration"]
+            table = plan["table"]
+            require(fields.get(table, {}).get(plan["column"]) == db["columns"][table][plan["source"]],
+                    "Missing or incompatible migrated column")
         require(all(fields.get(table, {}).get(name) == kind for table, cols in db["columns"].items()
                     for name, kind in cols.items()), "Required database columns or types changed")

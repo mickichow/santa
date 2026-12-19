@@ -70,6 +70,7 @@ Choose **one** destination. Preview first. Review the project rules, paths, bran
 | Private staging | `--autopilot 24` | Private Git branch and local stage file only |
 | Dedicated static page | `--autopilot 24 --environment preview --site "$file" "$url"` | Private Git branch and exactly one existing hosted file |
 | Generated application | `--autopilot 24 --app-image "$image"` | Private staging by default. Add an explicit environment and `--app-host` for an existing release directory |
+| Managed provider | Add `--environment preview --infrastructure "$target"` to the generated application | [Staging and live traffic](infrastructure.md) on approved resources. A configured migration pauses startup until separately approved |
 | Custom application | `--autopilot 24 --environment preview` with a matching owner kit | The targets enforced by the approved host programs |
 
 For example, try a day of local staging on an existing checkout.

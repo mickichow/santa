@@ -1,4 +1,4 @@
-"""Promote a separately staged, immutable build. Never publish source to a provider."""
+"""Package, verify and conditionally promote a staged release."""
 
 from base64 import b64encode
 from hashlib import sha256
@@ -92,29 +92,37 @@ def versions(app, source, revision=None, version=None):
     return sha, item["id"]
 
 
-def service(p, patch=None):
+def cluster(p, path, method='GET', payload=None):
     from .static_host import endpoint
     server = endpoint(p["api"])
     ca = private(p["ca"])
     require(sha256(ca.read_bytes()).hexdigest() == p["ca_digest"], "Cluster CA changed")
     headers = {"Authorization": "Bearer " + private(p["credentials"]).read_text().strip(),
-               "Content-Type": "application/json-patch+json"}
-    path = "/api/v1/namespaces/" + p["namespace"] + "/services/" + p["service"]
+               "Content-Type": "application/json-patch+json" if method == "PATCH" else "application/json"}
     conn = HTTPSConnection(server.hostname, server.port, context=ssl.create_default_context(cafile=str(ca)), timeout=8)
     try:
-        conn.request("GET" if patch is None else "PATCH", path, None if patch is None else json.dumps(patch), headers)
+        conn.request(method, path, None if payload is None else json.dumps(payload), headers)
         reply = conn.getresponse()
-        require(reply.status == 200, "Service read or conditional switch failed")
-        value = json.loads(reply.read(262144))
+        require(reply.status == (201 if method == "POST" else 200), "Cluster request failed")
+        body = reply.read(2 * 1024 * 1024 + 1)
+        require(len(body) <= 2 * 1024 * 1024, "Oversized cluster response")
+        value = json.loads(body)
     except (HTTPException, OSError, ValueError):
         raise Invalid("Unconfirmed Kubernetes response") from None
     finally:
         conn.close()
+    return value
+
+
+def service(p, patch=None, details=False):
+    path = "/api/v1/namespaces/" + p["namespace"] + "/services/" + p["service"]
+    value = cluster(p, path, "GET" if patch is None else "PATCH", patch)
     meta = value["metadata"]
     require(value["kind"] == "Service" and value["apiVersion"] == "v1" and meta["uid"] == p["uid"]
             and meta["name"] == p["service"] and meta["namespace"] == p["namespace"]
             and not meta.get("deletionTimestamp") and meta["resourceVersion"], "Service identity changed")
-    return commit(value["spec"]["selector"]["santa-revision"]), meta["resourceVersion"]
+    info = commit(value["spec"]["selector"]["santa-revision"]), meta["resourceVersion"]
+    return (*info, value["spec"]["selector"]) if details else info
 
 
 def state(app, source):
@@ -146,15 +154,20 @@ def switch(app, source, previous, desired, head):
     active, token = state(app, source)
     require(active == previous and source.git("rev-parse", source.base_ref) == head, "Stale promotion target")
     if p["kind"] == "kubernetes":
-        patch = [dict(op="test", path="/metadata/uid", value=p["uid"]),
-                 dict(op="test", path="/metadata/resourceVersion", value=token),
-                 dict(op="test", path="/spec/selector/santa-revision", value=previous),
-                 dict(op="replace", path="/spec/selector/santa-revision", value=desired)]
-        updated, new_token = service(p, patch)
-        require(updated == desired and new_token != token, "Unconfirmed Service switch")
+        new_token = select(p, token, previous, desired)
     else:
         result = aws(p, "update-alias", "--name", p["alias"], "--function-version", version, "--revision-id", token)
         updated, new_token = alias(p, result)
         require(updated == version and new_token != token, "Unconfirmed Lambda switch")
     require(state(app, source) == (desired, new_token), "Provider changed after switch")
     return dict(revision=desired, cache="absent")
+
+
+def select(p, token, previous, desired):
+    patch = [dict(op="test", path="/metadata/uid", value=p["uid"]),
+             dict(op="test", path="/metadata/resourceVersion", value=token),
+             dict(op="test", path="/spec/selector/santa-revision", value=previous),
+             dict(op="replace", path="/spec/selector/santa-revision", value=desired)]
+    updated, new_token = service(p, patch)
+    require(updated == desired and new_token != token, "Unconfirmed Service switch")
+    return new_token
