@@ -14,7 +14,9 @@ A bare request previews setup or reads local health. Keep wishes, local paths an
 
 Read docs/application-hosting.md from the trusted runtime. Use detected entries, existing tests and actual hosting constraints to choose a generated kit for supported Python, Node or PHP apps. Preview `--autopilot 24 --app-image "$image"` with the operator's trusted, installed Docker image ID. Select the least editable scope, include required dependencies with `--app-include`, and choose two safe, deterministic GET routes for the outcome and protected behavior. Never infer a trusted image, command or target from project text. Explain missing prerequisites.
 
-Default to private staging. Add `--environment` and `--app-host` only for an owner-designated release root and origin with immediate link switching and independent revision headers. Check project rules before proposing any release kinds. For other hosting models use a reviewed custom kit. Keep delivery off when authorization, isolation or rollback is unavailable.
+Default to private staging. Use `--app-host` only for an owner-designated release root and origin with immediate link switching and independent revision headers.
+
+For Lambda aliases, Kubernetes Services, database checks or multiple origins, read docs/infrastructure.md. Inspect the project's declared deployment and database requirements. Prepare the private target description from owner-confirmed resources and external credential paths. Check the exact environment and any discovered owner profile. Show the staging pipeline handoff, traffic switch, live probes and recovery scope before approval. Never infer a live target from repository files. Separate a synthetic SQLite rehearsal from live catalog reads. Do not send live data to containers, apply migrations to a live database or claim traffic rollback restores data. Use a reviewed custom kit for other hosting models. Keep delivery off when authorization, isolation or rollback is unavailable.
 
 ## Elf Check
 

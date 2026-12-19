@@ -13,7 +13,7 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 
-from . import agent, static_host
+from . import agent, infrastructure, providers, static_host
 from .app_checks import ENTRIES, check, digest, measure
 from .candidate import Candidate
 from .rules import Invalid, path, require, unique
@@ -56,7 +56,10 @@ def configure(args, cfg, home, source, found):
     require(all(not any(part.startswith(".") for part in name.split("/")) and
                 Path(name).suffix in {".js", ".cjs", ".mjs", ".json", ".php", ".py", ".html", ".css", ".txt"}
                 for name in bundle), "Use explicit application source and data files only")
-    content = source.read(bundle, {})
+    sql = args.app_sqlite or []
+    require(all(path(name).endswith(".sql") and not name.startswith(".") for name in sql)
+            and len(set(sql)) == len(sql), "Select distinct seed and migration SQL files")
+    content = source.read(bundle + sql, {})
     require(all(v is not None for v in content.values()), "Missing application source")
     require(all(source.modes[n] == "100644" for n in deploy), "Choose non-executable application files")
     root = home / "releases"
@@ -68,18 +71,27 @@ def configure(args, cfg, home, source, found):
                 and not within(source.repo, root) and not within(root, home) and not within(home, root)
                 and args.environment != "sandbox", "Choose an independent release root and explicit environment")
         require(not static_host.endpoint(url).path, "Use a fixed origin without a path")
-    else:
+    elif not args.infrastructure:
         require(args.environment == "sandbox", "Private application staging uses sandbox")
     app = dict(entry=entry, tests=tests, routes=routes, files=files, deploy=deploy, bundle=bundle,
                image=args.app_image, docker=str(Path(docker).resolve()), root=str(root), url=url,
                initial=source.base, project=source.project, branch=source.branch, environment=cfg["environment"],
                repo=cfg["repo"])
+    if sql:
+        app["sqlite"] = sql
+    if args.infrastructure:
+        app["infrastructure"] = infrastructure.settings(args.infrastructure, app, source.repo, home)
     if url:
         require(active(app, source) == source.base, "Host must serve the approved Git baseline")
+    provider = app.get("infrastructure", {}).get("provider")
+    if provider:
+        providers.commit(source.base)
+        app["url"] = provider["origins"][0]
     programs = {key: str(home / "generated" / key.replace("_", "-")) for key in ROLES}
     cfg.update({k: v for k, v in programs.items() if k != "rehearse"})
     return dict(mode="application", app=app, rehearsal=programs["rehearse"], tests=tests,
-                merge="private Git copy only", destination="host" if url else "private staging")
+                merge="private Git copy only", destination=provider["kind"] if provider else
+                "host" if url else "private staging")
 
 
 def scripts(app):
@@ -122,6 +134,8 @@ def validate(app, source, revision):
 
 
 def active(app, source):
+    if "provider" in app.get("infrastructure", {}):
+        return providers.state(app, source)[0]
     root = Path(app["root"])
     trusted(root)
     revision = os.readlink(root / "current")
@@ -142,7 +156,7 @@ def prepare(app, source, revision):
     validate(app, source, revision)
 
 
-def remote(app, revision):
+def remote(app, revision, wait=False):
     address = static_host.endpoint(app["url"])
     client = HTTPSConnection if address.scheme == "https" else HTTPConnection
     rows = []
@@ -151,6 +165,8 @@ def remote(app, revision):
         try:
             conn.request("GET", route, headers={"Cache-Control": "no-cache"})
             reply = conn.getresponse()
+            if wait and reply.getheader("X-Revision") != revision:
+                return None
             require(reply.getheader("X-Revision") == revision, "Serving revision unknown or stale")
             body = reply.read(65537)
             require(len(body) <= 65536 and not reply.getheader("Content-Encoding"),
@@ -163,10 +179,25 @@ def remote(app, revision):
     return rows
 
 
-def observe(app, source, revision):
+def observe(app, source, revision, settling=False):
+    infrastructure.database(app)
     require(active(app, source) == revision, "Application switched during verification")
     expected = verified_rows(app, source, revision)
-    if app["url"]:
+    provider = app.get("infrastructure", {}).get("provider")
+    if provider:
+        results = []
+        for url in provider["origins"]:
+            for attempt in range(4):
+                result = remote(dict(app, url=url), revision, wait=settling)
+                if result is not None:
+                    results.append(result)
+                    break
+                if attempt < 3:
+                    time.sleep(1)
+            else:
+                raise Invalid("Serving revision has not converged")
+        rows = [next((r[i] for r in results if r[i] != value), value) for i, value in enumerate(expected)]
+    elif app["url"]:
         rows = remote(app, revision)
     else:
         folder = Path(app["root"]) / revision
@@ -174,7 +205,7 @@ def observe(app, source, revision):
         rows = measure(dict(app, tests=[]), deployed, revision)
     require(active(app, source) == revision, "Application switched during verification")
     return dict(observed=revision, fingerprint=digest([revision, rows]),
-                health="pass" if all(rows) else "fail", outcome="pass" if rows[0] == expected[0] else "fail",
+                health="pass" if rows == expected else "fail", outcome="pass" if rows[0] == expected[0] else "fail",
                 preserve="pass" if rows[1] == expected[1] else "fail", proof="pass" if rows == expected else "fail")
 
 
@@ -184,15 +215,18 @@ def drive(app, source, data):
     op, candidate = data["op"], data["candidate"]
     branch = "refs/heads/" + data["source"]["branch"]
     source.git("check-ref-format", branch)
+    provider = app.get("infrastructure", {}).get("provider")
     if op == "inspect":
         serving = active(app, source)
         ready = head == data["base"] and source.git("rev-parse", branch) == candidate
         if ready:
             ready = observe(app, source, serving)["proof"] == "pass"
             verified_rows(app, source, candidate)
+            if provider:
+                providers.staged(app, source, candidate)
         return dict(head=head, tree=source.git("rev-parse", head + "^{tree}"), active=serving,
                     candidate=candidate, ready=ready)
-    with static_host.exclusive(dict(file=str(root / "current"))):
+    with static_host.exclusive(dict(file=str((source.repo.parent if provider else root) / "current"))):
         previous = active(app, source)
         if op == "merge":
             require(head == data["expected"] == data["base"] == previous
@@ -210,10 +244,17 @@ def drive(app, source, data):
         if op == "deploy":
             require(desired == head and previous == data["base"], "Wrong deployment")
             verified_rows(app, source, desired)
-            prepare(app, source, desired)
+            if provider:
+                providers.staged(app, source, desired)
+            infrastructure.database(app)
+            if not provider:
+                prepare(app, source, desired)
         else:
             require(previous == head and desired == data["base"], "Wrong rollback")
-            validate(app, source, desired)
+            if not provider:
+                validate(app, source, desired)
+        if provider:
+            return providers.switch(app, source, previous, desired, head)
         require(source.git("rev-parse", source.base_ref) == head and active(app, source) == previous,
                 "Application changed during switch")
         link = root / ("next-" + secrets.token_hex(12))
@@ -241,6 +282,7 @@ def rehearsal(app, source):
         trial = Candidate(repo, source.project, source.branch)
         require(trial.base == source.base, "Rehearsal base changed")
         target = dict(app, root=str(tmp / "releases"), url=None, repo=str(repo), trial=True)
+        target.pop("infrastructure", None)
         seed(target, trial)
         base = trial.base
         first = observe(target, trial, base)
@@ -262,6 +304,7 @@ def rehearsal(app, source):
     if app["url"]:
         require(observe(app, source, source.base) == first, "Application baseline differs from local checks")
     return dict(revision=base, candidate=sha, baseline=first["fingerprint"], trial=changed["fingerprint"],
+                sqlite=app.get("sqlite"), baseline_reads=sorted(app.get("infrastructure", {}).keys()),
                 restored=restored["fingerprint"], tests=app["tests"], isolated=True, results=dict.fromkeys(REPORT, "pass"))
 
 
@@ -279,7 +322,8 @@ def adapter(app, role):
         else:
             require((role == "live_probe" and op == "observe") or
                     (role == "driver" and op in ("inspect", "merge", "deploy", "rollback")), "Wrong role")
-            result = (observe(app, source, data["revision"]) if op == "observe" else drive(app, source, data))
+            result = (observe(app, source, data["revision"], data["mode"] in ("live", "restored"))
+                      if op == "observe" else drive(app, source, data))
             result.update({k: data[k] for k in static_host.BINDING})
     print(json.dumps(result))
 

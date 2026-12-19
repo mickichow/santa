@@ -31,6 +31,32 @@ def commands(entry, tests):
     return ["php", "-S", "127.0.0.1:8080", entry], [["php", test] for test in tests]
 
 
+def sqlite_trial(filename, scripts):
+    """Run only on synthetic data inside the disposable application container."""
+    import sqlite3
+    from contextlib import closing
+
+    def snapshot(conn):
+        if conn.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or list(conn.execute("PRAGMA foreign_key_check")):
+            raise ValueError("Database integrity failed")
+        return list(conn.iterdump())
+
+    with closing(sqlite3.connect(filename)) as db, closing(sqlite3.connect(":memory:")) as backup:
+        db.execute("PRAGMA foreign_keys=ON")
+        db.executescript(scripts[0])
+        if db.in_transaction:
+            raise ValueError("Seed left an open transaction")
+        before = snapshot(db)
+        db.backup(backup)
+        db.executescript(scripts[1])
+        if db.in_transaction or snapshot(db) == before:
+            raise ValueError("Migration did not commit a change")
+        with closing(sqlite3.connect(":memory:")) as restored:
+            backup.backup(restored)
+            if snapshot(restored) != before:
+                raise ValueError("Backup restoration failed")
+
+
 def inside():
     """Only invoked inside the isolated image. No package install, build hooks or shell."""
     from http.client import HTTPConnection, HTTPException
@@ -47,6 +73,9 @@ def inside():
 
     def materialize(folder):
         os.chdir(folder)
+        if "sqlite" in data:
+            os.environ["SANTA_DATABASE"] = str(Path(folder) / ".trial.sqlite")
+            sqlite_trial(os.environ["SANTA_DATABASE"], data["sqlite"])
         for name, content in data["files"].items():
             file = Path(name)
             file.parent.mkdir(parents=True, exist_ok=True)
@@ -82,7 +111,7 @@ def inside():
                         conn.close()
                 else:
                     raise ValueError("No HTTP response")
-            print(json.dumps(dict(rows=rows, revision=data["revision"], tests=data["tests"])))
+            print(json.dumps(dict(rows=rows, revision=data["revision"], tests=data["tests"], sqlite="sqlite" in data)))
         finally:
             process.kill()
             process.wait()
@@ -93,8 +122,13 @@ def inside():
 def measure(app, files, revision):
     from inspect import getsource
     script = ("import sys, json, time, subprocess\nENTRIES = "
-              + repr(ENTRIES) + "\n" + getsource(commands) + "\n" + getsource(inside) + "\ninside()")
+              + repr(ENTRIES) + "\n" + getsource(commands) + "\n" + getsource(sqlite_trial)
+              + "\n" + getsource(inside) + "\ninside()")
     request = dict(files=files, revision=revision, entry=app["entry"], tests=app["tests"], routes=app["routes"])
+    if "sqlite" in app:
+        from .candidate import Candidate
+        source = Candidate(app["repo"], app["project"], app["branch"])
+        request["sqlite"] = list(source.read(app["sqlite"], {}, revision=app["initial"]).values())
     args = [app["docker"], "run", "--pull=never", "--rm", "-i", "--network=none", "--read-only",
             "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777", "--user=65534:65534",
             "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=64", "--memory=384m",
@@ -109,6 +143,7 @@ def measure(app, files, revision):
     except (subprocess.SubprocessError, OSError, ValueError):
         raise Invalid("Isolated application check failed. Check local image, tests and HTTP startup") from None
     require(reply["revision"] == revision and reply["tests"] == app["tests"], "Unexpected app test result")
+    require("sqlite" not in app or reply.get("sqlite") is True, "Missing SQLite rehearsal")
     rows = reply["rows"]
     require(isinstance(rows, list) and len(rows) == 4 and rows[:2] == rows[2:] and
             all(isinstance(s, str) and s.strip() and len(s.encode()) <= 65536 for s in rows),

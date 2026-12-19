@@ -141,6 +141,15 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
                 if policy:
                     if upcoming["action"] == "merge" and autopilot.remaining(home, policy) < 2:
                         return {"status": "limit"}
+                    app = policy.get("app", {})
+                    if upcoming["action"] == "merge" and "provider" in app.get("infrastructure", {}):
+                        from .providers import handoff, waiting
+                        source = Candidate(repo, cfg["project"], cfg["branch"])
+                        handoff(app, source, upcoming["candidate"])
+                        if waiting(app, upcoming["candidate"]):
+                            return {"status": "awaiting_staging", "revision": upcoming["candidate"]}
+                        if stop_requested():
+                            return {"status": "stopped"}
                     spend()
                 result = deliver(board, key("rudolph"), repo, **target, driver=cfg["driver"],
                                  probe=cfg["live_probe"], execute=True,
@@ -255,6 +264,14 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
             if result and result["status"] == "stopped":
                 yield status("stopped")
                 return
+            if result and result["status"] == "awaiting_staging":
+                if previous != result:
+                    yield status("awaiting_staging") | result
+                if not interval:
+                    return
+                previous = result
+                time.sleep(interval)
+                continue
             if result:
                 steps -= 1
                 label = result["status"]
