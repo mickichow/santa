@@ -1,6 +1,7 @@
 """Check It Twice. Test the assigned commit without Workshop's session or conclusions."""
 
 import os
+from pathlib import Path
 import secrets
 import time
 
@@ -133,7 +134,10 @@ def review(board, token, repo, *, project, program, probe, codex=False, model=No
         source = Candidate(repo, project, box["branch"])
         snapshot = snapshots(source, task, box["parents"])
         stage = "catalog"
-        tests = catalog(agent.run(probe, dict(op="catalog", issue=issue), deadline, live))
+        query = dict(op="catalog", issue=issue)
+        if os.path.samefile(probe, Path(__file__).with_name("copy_proof.py")):
+            query["page"] = any(name.lower().endswith(".html") for name in snapshot["before"])
+        tests = catalog(agent.run(probe, query, deadline, live))
         stage = "selection"
         choice = session(dict(op="select", issue=issue, instructions=PLAN, cases=list(tests.values())),
                          {"extra": dict(type="array", items=dict(type="string", enum=list(tests)))})

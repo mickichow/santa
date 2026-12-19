@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import time
 
-from . import agent, copy_proof, wishlist
+from . import agent, autopilot, copy_proof, wishlist
 from .board import apply, enroll
 from .candidate import Candidate
 from .planner import plan
@@ -71,10 +71,13 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
     board, repo = cfg["board"], cfg["repo"]
     home = Path(filename).resolve().parent
     markdown = cfg.get("markdown", False)
+    policy = None
     if markdown or (home / "sleigh.json").exists():
-        from .elf import managed
+        from .elf import managed, snapshot as board_snapshot
         require(markdown and Path(filename).resolve() == home / "runner.json", "Use the managed runner")
         managed(home)
+        if delivery:
+            policy = json.loads((home / "sleigh.json").read_text()).get("autopilot")
     target = {k: cfg[k] for k in ("project", "branch", "environment")}
     require(1 <= steps <= 1000 and (interval is None or interval > 0), "Invalid run limits")
     require(draft_pr is None or (execute and draft_pr == cfg["project"]), "Wrong draft PR target")
@@ -107,24 +110,40 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
         state = snapshot()
         if execute:
             wishlist.write_status(board, state["tasks"], label, markdown=markdown)
+            if policy and label in HALT | {"stopped", "paused", "limit", "check wish list"}:
+                (home / "suspended").touch()
         return dict(status=label, tasks={t["id"]: t["status"] for t in state["tasks"]})
 
     def stop_requested():
+        if policy and (home / "suspended").exists():
+            return True
         if execute and markdown and (home / "stop").exists():
             (home / "stop").unlink()
             return True
         return False
 
+    def spend():
+        if policy:
+            require(autopilot.current(board_snapshot(board), policy), "Autopilot authorization ended")
+            autopilot.remaining(home, policy, spend=True)
+
     def advance(tasks):
-        if delivery:
-            if markdown and any(t["status"] in ("merged", "verified") for t in tasks.values()):
+        if delivery and any(t["status"] in ("merged", "verified") for t in tasks.values()):
+            if markdown:
                 managed(home)
             if stop_requested():
                 return {"status": "stopped"}
-            result = deliver(board, key("rudolph"), repo, **target, driver=cfg["driver"],
-                             probe=cfg["live_probe"], execute=True)
-            if result["status"] not in ("idle", "blocked"):
-                return dict(stage="rudolph", **result)
+            upcoming = deliver(board, key("rudolph"), repo, **target) if policy else None
+            if not policy or upcoming["status"] == "preview":
+                if policy:
+                    if upcoming["action"] == "merge" and autopilot.remaining(home, policy) < 2:
+                        return {"status": "limit"}
+                    spend()
+                result = deliver(board, key("rudolph"), repo, **target, driver=cfg["driver"],
+                                 probe=cfg["live_probe"], execute=True,
+                                 task_id=upcoming["id"] if policy else None)
+                if result["status"] not in ("idle", "blocked"):
+                    return dict(stage="rudolph", **result)
         queue = call("elves", "dispatch")
         # Complete existing candidates before spending another implementation attempt.
         for role in ("reviewer", "workshop", "santa"):
@@ -146,6 +165,7 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
             common = dict(project=cfg["project"])
             if stop_requested():
                 return {"status": "stopped"}
+            spend()
             if role == "reviewer":
                 result = review(*args, **common, **settings("reviewer"), probe=cfg["probe"])
             elif role == "workshop":
@@ -182,6 +202,14 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
             if state["paused"] or call("rudolph", "deliveries")["pending"]:
                 yield status("paused" if state["paused"] else "held")
                 return
+            if policy:
+                current = board_snapshot(board)
+                if current.get("correction") or not autopilot.current(current, policy):
+                    yield status("stopped")
+                    return
+                if not autopilot.remaining(home, policy):
+                    yield status("limit")
+                    return
             try:
                 pending = wishlist.changes(cfg["wishlist"], tasks, cfg["requester"], markdown=markdown)
             except ValueError:
@@ -228,7 +256,7 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
                 label = result["status"]
                 status(label)
                 yield result
-                if label in HALT:
+                if label in HALT or label == "limit":
                     return
                 previous = result
                 continue

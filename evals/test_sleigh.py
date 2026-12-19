@@ -36,7 +36,7 @@ print(json.dumps(dict(edits=[dict(path="README.md", content=doc.replace("Hlep", 
 '''
 
 
-class SleighTest(unittest.TestCase):
+class SleighFixture(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -75,6 +75,8 @@ class SleighTest(unittest.TestCase):
     def owner(self, op, **options):
         return apply(self.board, (self.board / "owner.key").read_text().strip(), dict(op=op, **options))
 
+
+class SleighTest(SleighFixture):
     def test_preview_discovers_stack_and_preserves_original(self):
         for name in ("package.json", "test_library.py", "payments.py", "AGENTS.md", ".env"):
             (self.source / name).write_text("private fixture content")

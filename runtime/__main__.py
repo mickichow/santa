@@ -34,6 +34,12 @@ def main():
     ride.add_argument("--allow-work", nargs=2, metavar=("KIND", "HOURS"), action="append", default=[],
                       help="Allow local work for this kind and duration. Repeat for more kinds")
     ride.add_argument("--watch", action="store_true", help="Start a bounded background runner on first setup")
+    ride.add_argument("--autopilot", metavar="HOURS", help="Rehearse and start bounded low-risk delivery")
+    ride.add_argument("--release-kind", action="append", choices=sorted(sleigh.LOW),
+                      help="Allowed Autopilot release kind. Repeat for more. Defaults to copy")
+    ride.add_argument("--site", nargs=2, metavar=("HTML_FILE", "URL"), help="Dedicated existing static host")
+    ride.add_argument("--kit", type=Path, help="Trusted application tests and host adapters outside the project")
+    ride.add_argument("--resume-on-login", action="store_true", help="Register this Autopilot for future logins")
     ride.add_argument("--apply", metavar="CODE", help="Apply this exact preview")
     health = sub.add_parser("elf-check", help="Inspect a private Sleigh Ride workspace")
     health.add_argument("home", type=Path)
@@ -41,6 +47,8 @@ def main():
     actions.add_argument("--repair", action="store_true", help="Regenerate missing status reports")
     actions.add_argument("--start", action="store_true", help="Start local background work and review")
     actions.add_argument("--stop", action="store_true", help="Request a stop between actions")
+    actions.add_argument("--resume", action="store_true", help="Run an approved login session in the foreground")
+    actions.add_argument("--live", action="store_true", help="Read back the configured static page")
     create = sub.add_parser("init", help="Create a new private board directory")
     create.add_argument("board", type=Path)
     create.add_argument("project", help="owner/repository")
