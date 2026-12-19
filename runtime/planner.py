@@ -37,7 +37,8 @@ def response_schema(files, ids):
     return schema(dict(decision=dict(anyOf=[question, schema(fields)])))
 
 
-def plan(board, token, repo, *, project, files, areas, instructions, known, program, codex=False, model=None):
+def plan(board, token, repo, *, project, files, areas, instructions, known, program, codex=False, model=None,
+         contract=None):
     def call(op, **fields):
         return apply(board, token, dict(op=op, **fields))
 
@@ -63,6 +64,11 @@ def plan(board, token, repo, *, project, files, areas, instructions, known, prog
     if op == "plan":
         selected = unique(decision.get("files"), path)
         require(set(selected) <= set(files), "Plan exceeds approved context")
+        if contract:
+            require(contract["revision"] == source.base and contract["wish"] == task["title"]
+                    and set(selected) == set(contract["files"]), "Review a changed discovery plan")
+            # The operator approved these examples before planning. Preserve risk and effect reporting.
+            decision.update(proof=contract["proof"], preserve=contract["preserve"])
         require("areas" not in decision, "Area reservations belong to the host")
         decision["areas"] = sorted({areas[k] for k in selected if k in areas})
         decision.setdefault("depends_on", [])

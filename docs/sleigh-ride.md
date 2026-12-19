@@ -4,6 +4,8 @@ Start with an existing local GitHub checkout. Santa reads committed files, leave
 
 ## One-time setup
 
+If you have only a wish, [explore the committed project](discovery.md) before choosing paths. Discovery produces a separate, single-wish proposal for review.
+
 Keep a reviewed copy of the **full** Santa repository outside your target. The [install guide](../README.md#install-or-update) explains how to select a revision. Keep that checkout for as long as the workspace uses its programs. For skill-assisted setup, tell Santa where it is or set `SANTA_RUNTIME` to its absolute path. In Claude Code use `/santa sleigh-ride` and `/santa elf-check`. In Codex use `$santa sleigh-ride` and `$santa elf-check`. These are arguments to the Santa skill.
 
 From the Santa checkout, set `project` to your existing checkout's absolute path. This example proposes a day of local work on simple copy edits. Omit both optional flags for a stopped workspace with no work grants.
