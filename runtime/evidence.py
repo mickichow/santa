@@ -18,7 +18,13 @@ def summarize(statuses):
 
 
 def assess(report):
-    require(isinstance(report, dict) and set(report) in ({"cases", "assessment"}, {"cases", "assessment", "specialist"}), "Invalid report")
+    required = {"cases", "assessment"}
+    require(isinstance(report, dict) and required <= report.keys() <= required | {
+        "specialist", "finding", "specialist_finding"}, "Invalid report")
+    for key in ("finding", "specialist_finding"):
+        if key in report:
+            text(report[key], 240)
+    require("specialist_finding" not in report or "specialist" in report, "Unexpected specialist finding")
     cases, assessment = report["cases"], report["assessment"]
     require(isinstance(cases, list) and 0 < len(cases) <= 24, "Expected bounded observations")
     require(isinstance(assessment, dict) and set(assessment) == set(CRITERIA)

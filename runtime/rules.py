@@ -162,10 +162,12 @@ def matches(grant, item, action, now):
     plan = item["plan"]
     eligible = (level == "low" or
                 (level == "medium" and plan["kind"] in MEDIUM and action == "work"))
-    return (eligible and item["requester"] == grant["requester"]
-            and plan["kind"] == grant["kind"]
-            and all(f == grant["scope"] or f.startswith(grant["scope"] + "/")
-                    for f in plan["files"]))
+    if not eligible or item["requester"] != grant["requester"] or plan["kind"] != grant["kind"]:
+        return False
+    scope = grant["scope"]
+    if isinstance(scope, list):
+        return action == "work" and sorted(plan["files"]) == scope
+    return all(f == scope or f.startswith(scope + "/") for f in plan["files"])
 
 
 def decision(state, item, now):

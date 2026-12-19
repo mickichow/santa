@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 import time
 
 from .candidate import LIMIT
-from .rules import require
+from .rules import Invalid, require
 
 
 def executable(program):
@@ -19,9 +19,10 @@ def executable(program):
     return str(path)
 
 
-def edit_schema():
-    edit = dict(type="object", additionalProperties=False, required=["path", "content"],
-                properties={"path": {"type": "string"}, "content": {"type": "string"}})
+def edit_schema(*, localized=False):
+    fields = ["path", "old", "new"] if localized else ["path", "content"]
+    edit = dict(type="object", additionalProperties=False, required=fields,
+                properties={k: {"type": "string"} for k in fields})
     return dict(type="object", additionalProperties=False, required=["edits", "effects"],
                 properties={"edits": dict(type="array", items=edit),
                             "effects": dict(type="array", items={"type": "string"})})
@@ -94,3 +95,38 @@ def changes(reply, before):
         require(isinstance(content, str) and "\0" not in content, "Expected text")
         result[path] = content
     return {path: value for path, value in result.items() if value != before[path]}
+
+
+class EditConflict(Invalid):
+    """The proposed changes cannot be located exactly in the approved snapshot."""
+
+
+def replacements(reply, before):
+    """Match against one immutable snapshot. Ambiguous, stale and overlapping edits fail closed."""
+    require(set(reply) == {"edits", "effects"} and type(reply["edits"]) is list
+            and len(reply["edits"]) <= 64, "Expected bounded replacements")
+    spans = {}
+    for edit in reply["edits"]:
+        require(isinstance(edit, dict) and set(edit) == {"path", "old", "new"}
+                and all(isinstance(v, str) and "\0" not in v for v in edit.values()), "Invalid replacement")
+        name, old, new = edit["path"], edit["old"], edit["new"]
+        text = before.get(name)
+        require(text is not None and old.strip() and old != new, "Expected an existing target and exact anchor")
+        start = text.find(old)
+        if start < 0 or start != text.rfind(old):
+            raise EditConflict("A replacement did not match exactly once in the original")
+        spans.setdefault(name, []).append((start, start + len(old), new))
+    result = {}
+    for name, changes in spans.items():
+        parts = []
+        cursor = 0
+        for start, end, value in sorted(changes):
+            if start < cursor:
+                raise EditConflict("Replacement ranges overlap")
+            parts.extend((before[name][cursor:start], value))
+            cursor = end
+        parts.append(before[name][cursor:])
+        revised = "".join(parts)
+        if revised != before[name]:
+            result[name] = revised
+    return result

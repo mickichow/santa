@@ -63,9 +63,12 @@ def inbox(state, name, now):
     offer = next((o for o in current(state, now).values() if o["worker"] == name), None)
     task = state["tasks"][offer["id"]] if offer else active
     parents = {k: state["tasks"][k].get("merged_commit") for k in task["depends_on"]} if task else {}
+    gate = decision(state, task, now) if task else None
+    if gate and gate["grant"] and isinstance(state["grants"][gate["grant"]].get("scope"), list):
+        gate["work_set"] = True
     return dict(project=state["project"], branch=state["branch"], role=state["members"][name],
                 parents=parents, worker=name, paused=state["paused"], offer=offer, task=task,
-                decision=decision(state, task, now) if task else None)
+                decision=gate)
 
 
 def check_worker(state, task, role, name, op, ticket, now):

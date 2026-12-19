@@ -10,6 +10,10 @@ A bare request previews setup or reads local health. Keep wishes, local paths an
 4. Preview the final arguments. Show the exact project, branch, revision, files, programs, local or external target, exposure, costs, authority per action, duration, budget and any optional login registration. Ask once for approval of the exact setup before applying. A preview code alone grants no permission. Never infer approval from a wish. Include `--resume-on-login` only if requested.
 5. On approval repeat the identical arguments with `--apply CODE`. If anything changed, preview again. Report the rehearsal result and its source, what remains untested, the actual WISHLIST.md and STATUS.md paths and whether polling is active. No extra publication, permissions or activation.
 
+For one change that needs code and its tests together, read the file set section in docs/sleigh-ride.md. Preview `--work-set` only for local work on the exact named files and show the requester, kind, expiry, checks and affected paths. Never pool separate grants. Keep test execution isolated. A verified candidate still needs separate delivery permission.
+
+Use `--work-set` at setup only. On an existing board, consult docs/task-board.md for an owner-approved exact grant within the editable files. For a held or failed review, see docs/check-it-twice.md to inspect the private finding.
+
 ## Project proof
 
 For native HTML controls or additional project context, read docs/journeys.md. Match the plan to the actual test inputs and protected behavior. Preview a trusted offline `--journey` for local browser review. Treat `--context-file` as explicit permission to share the selected committed reference with the configured model. Show the planned paths and data exposure first. Offer `--repair-once` only for requested bounded corrections and `--specialist` for a relevant risk. Missing evidence needs investigation. A reviewer cannot authorize a release.

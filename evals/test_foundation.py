@@ -114,6 +114,27 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(self.show()["status"], "new")
         self.assertRaises(Invalid, self.claim, version=4)
 
+    def test_joint_work_grant_is_exact_revocable_and_local(self):
+        self.add()
+        pair = ["src/code.py","tests/test_code.py"]
+        self.grant(scope=pair,actions=["work"])
+        for files in (pair[:1],pair+["more.py"],[pair[0]+"/child",pair[1]]):
+            self.assertFalse(self.plan(files=files)["decision"]["allowed"])
+        self.assertTrue(self.plan(files=pair[::-1])["decision"]["allowed"])
+        self.claim(version=self.show()["version"])
+        self.assertRaises(Invalid,self.submit,version=self.show()["version"],files=pair[:1])
+        self.call("owner","revoke",id="G")
+        self.assertRaises(Invalid,self.submit,version=self.show()["version"],files=pair)
+
+    def test_joint_grant_rejects_high_risk_aliases_and_delivery(self):
+        pair = ["src/code.py","tests/test_code.py"]
+        for bad in [pair[:1],pair*2,["A","a"],["a","../b"],["a","**"]]:
+            self.assertRaises(Invalid,self.grant,scope=bad,actions=["work"])
+        self.assertRaises(Invalid,self.grant,scope=pair)
+        self.grant(scope=pair,actions=["work"])
+        self.add()
+        self.assertFalse(self.plan(files=pair,effects=["payments"])["decision"]["allowed"])
+
     def test_grant_scope_and_strict_validation(self):
         self.add()
         self.plan()

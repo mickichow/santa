@@ -67,12 +67,17 @@ def describe(task):
     if state == "needs_answer":
         version = task.get("question_version", task["version"])
         return f'Waiting for an answer. {task["question"]}  Reply with {task["id"]}/{version} | your answer'
+    report = task.get("review_report") or {}
+    note = (" See the private review report for the finding."
+            if report.get("finding") or report.get("specialist_finding") else "")
     if task.get("review_hold"):
-        return "Review needs evidence. Resolve the gap and request another review."
+        return "Review needs evidence. Resolve the gap and request another review." + note
     if state == "failed":
-        failed = [c["observation"] for c in task.get("review_report", {}).get("cases", [])
-                  if c["status"] == "failed"]
-        return "Failed. " + (task.get("reason") or " ".join(failed) or "Inspect the review.")
+        failed = [c["observation"] for c in report.get("cases", []) if c["status"] == "failed"]
+        reason = task.get("reason") or " ".join(failed)
+        if reason:
+            return "Failed. " + reason + note
+        return "Failed." + (note or " Inspect the review.")
     if state == "superseded":
         return "Merged only. Owner confirmed the earlier release is still serving."
     if state == "rolled_back":

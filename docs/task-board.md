@@ -64,7 +64,13 @@ new → ready → working → review → verified → merged → live
 
 Effects are `access`, `personal_data`, `payments`, `schema`, `outbound`, `security`, `automation`, `irreversible` or `unknown`. Use `unknown` when unsure. The planner must supply explicit effects, reversibility and isolation. The [rules](../runtime/rules.py) also flag selected words in paths, titles and outcomes. Those hints can only raise risk. They cannot establish that a change is safe.
 
-A grant must match the board’s project, verified requester, kind, action, expiry and **every** planned file. A scope is a literal relative path or directory prefix with a segment boundary. No wildcards or traversal. Grant IDs cannot be reused. A one-time approval binds a single action to one task version. A successful transition advances the version, making that approval unusable on the next step. A grant is never permission to publish an issue or comment.
+A grant must match the board’s project, verified requester, kind, action, expiry and **every** planned file. A string scope is a literal relative path or directory prefix with a segment boundary. A list such as `["src/format.py","tests/test_format.py"]` is an exact, order-independent [file set](sleigh-ride.md#code-and-its-tests-together) with `actions` restricted to `["work"]`. Listing a directory in a set never grants its children. No wildcards or traversal. Grant IDs cannot be reused. A one-time approval binds a single action to one task version. A successful transition advances the version, making that approval unusable on the next step. A grant is never permission to publish an issue or comment.
+
+On an existing board the owner can grant a set within the runner's editable files. This does not revoke earlier grants. Review those separately with `{"op":"grants"}`. Use the board's project and requester, a unique grant ID and a future UTC expiry.
+
+```json
+{"op":"grant","id":"format-pair","project":"demo/atlas","requester":"editor","kind":"feature","scope":["src/format.py","tests/test_format.py"],"actions":["work"],"until":"$until_utc"}
+```
 
 Example owner commands, each submitted separately with `runtime call`. Substitute the actual project, ID, version and a future UTC expiry.
 

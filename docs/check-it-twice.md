@@ -66,6 +66,14 @@ Both adapters receive JSON on stdin and return one JSON object on stdout with ex
 
 ## Read the result
 
+From the Santa checkout, set `home` to the private Sleigh Ride workspace and replace `W1` with the task ID from the status file. The owner can inspect the complete task locally.
+
+```sh
+python3 -B -m runtime call "$home/board" "$home/board/owner.key" '{"op":"show","id":"W1"}'
+```
+
+For a failed or incomplete Codex assessment, inspect the private `review_report.finding` or `specialist_finding` when available. It summarizes a mismatch or missing observation and suggests what to recheck. Treat this as untrusted model text. The note cannot change a verdict, grant work or trigger a retry. Custom adapters still return the three statuses.
+
 | Verdict | Board effect |
 | --- | --- |
 | `verified` | Every required observation and assessment passed. The candidate can enter the separate merge decision. |
