@@ -10,7 +10,7 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
-from . import agent, board, flow, wishlist
+from . import agent, autopilot, board, flow, wishlist
 from .candidate import Candidate
 from .rules import LOW, MEDIUM, SENSITIVE, Invalid, identifier, path, require, risk, unique
 
@@ -78,9 +78,12 @@ def within(location, root):
         parent.exists() and parent.samefile(root) for parent in (location, *location.parents)))
 
 
-def program_hashes(config, repo):
+def program_hashes(config, repo, *, proposed=None):
     result = {}
-    for key in ("codex", "planner", "author", "reviewer", "check", "probe", "driver", "live_probe"):
+    for key in ("codex", "planner", "author", "reviewer", "check", "probe", "driver", "live_probe", "rehearse"):
+        if proposed and key in proposed:
+            result[key] = sha256(proposed[key]).hexdigest()
+            continue
         if key in config:
             program = Path(agent.executable(config[key])).resolve()
             require(not within(program, repo), "Use trusted programs outside the original checkout")
@@ -106,7 +109,18 @@ def plan(args):
     require(not within(home, repo) and not within(repo, home),
             "Use a dedicated home outside the original checkout")
     found = inventory(source)
-    files = args.file or (["README.md"] if "README.md" in found["documents"] else found["documents"][:1])
+    autopilot.discover(args, source, found)
+    require(args.autopilot or not (args.site or args.resume_on_login or args.kit or args.release_kind),
+            "Site, host kit and login resume require --autopilot HOURS")
+    if args.kit:
+        require(args.file and not (args.driver or args.live_probe or args.check or args.probe),
+                "Choose --file paths for the kit and omit individual adapters")
+    files = args.file or found["documents"][:1]
+    if not args.file:
+        if "HTML" in found["stack"] and (args.autopilot or not files):
+            files = ["index.html"]
+        elif "README.md" in found["documents"]:
+            files = ["README.md"]
     cfg = dict(project=source.project, branch=source.branch, environment=identifier(args.environment),
                repo=str(home / "checkout"), board=str(home / "board"), wishlist=str(home / "WISHLIST.md"),
                requester=identifier(args.requester), files=files, markdown=True)
@@ -127,12 +141,21 @@ def plan(args):
             cfg["codex"] = binary
         if args.model:
             cfg["model"] = args.model
-    if args.check or args.probe:
+    if args.kit:
+        cfg.update({k: v for k, v in autopilot.kit_paths(args.kit).items() if k != "rehearse"})
+    elif args.check or args.probe:
         require(args.check and args.probe, "Supply both --check and --probe")
         cfg.update(check=args.check, probe=args.probe)
     else:
-        if len(files) != 1 or not files[0].lower().endswith((".txt", ".md")):
+        if len(files) != 1 or not files[0].lower().endswith((".txt", ".md", ".html")):
             issues.append("Supply --check and --probe outside the project for this scope")
+        elif files[0].lower().endswith(".html"):
+            from .copy_proof import Page
+            try:
+                page = Page(snapshot[files[0]])
+                found["page"] = dict(links=len(page.links), ids=len(page.ids), text_ranges=len(page.ranges))
+            except (ValueError, AssertionError):
+                issues.append("Use application checks for active HTML or unresolved navigation")
         cfg.update(check=str(PROOF), probe=str(PROOF), rules=POLICY)
     if args.rules:
         cfg["rules"] = (cfg.get("rules", "") + " " + args.rules).strip()
@@ -143,19 +166,28 @@ def plan(args):
     for kind, hours in args.allow_work:
         require(kind in LOW | MEDIUM and kind not in grants, "Choose a distinct low or medium risk kind")
         require(hours.isascii() and hours.isdigit() and 1 <= int(hours) <= 8760, "Choose 1 to 8760 hours")
-        require(kind == "copy" or args.check, "Supply project checks for this work kind")
+        require(kind == "copy" or args.check or args.kit, "Supply project checks for this work kind")
         grants[kind] = int(hours)
+    policy = None
+    programs = cfg.copy()
+    if args.autopilot and not issues:
+        policy = autopilot.configure(args, cfg, home, source, snapshot, grants)
+        if args.kit:
+            programs["rehearse"] = policy["rehearsal"]
+            policy["tests"] = found["tests"]
     flagged = [f for f in files if risk(dict(title="", discovered=[], plan=dict(kind="copy", effects=[], files=[f],
                 outcome="", reversible=True, isolated=True)))[0] == "high"]
     if flagged and grants:
-        issues.append("Remove --allow-work for sensitive paths")
-    hashes = program_hashes(cfg, repo)
+        issues.append("Remove standing work and Autopilot for sensitive paths")
+    hashes = program_hashes(programs, repo, proposed=autopilot.scripts(policy))
     if cfg.get("codex") and os.path.samefile(cfg["codex"], cfg["probe"]):
         issues.append("Use a probe separate from Codex")
     if args.agents and os.path.samefile(cfg["reviewer"], cfg["probe"]):
         issues.append("Use a probe separate from the reviewer")
     record = dict(original=str(repo), revision=source.base, profile=cfg, programs=hashes,
-                  work_hours=grants, watch=args.watch)
+                  work_hours=grants, watch=bool(args.watch or policy))
+    if policy:
+        record["autopilot"] = policy
     return home, record, dict(status="blocked" if issues else "preview", home=str(home),
                               findings=found, sensitive_files=flagged, blockers=issues,
                               approval=None if issues else fingerprint(record), **record)
@@ -193,26 +225,34 @@ def setup(args):
         copy = Candidate(repo, cfg["project"], cfg["branch"])
         require(copy.base == record["revision"], "Source moved. Review a new preview")
         copy.read(cfg["files"], {})
+        policy = record.get("autopilot")
+        if policy:
+            report = autopilot.rehearse(record, copy)
+            (home / "rehearsal.json").write_text(json.dumps(report, indent=2) + "\n")
+            (home / "remaining").write_text(str(policy["steps"]))
         root = Path(cfg["board"])
         board.init(root, cfg["project"], cfg["branch"], cfg["environment"])
         flow.setup_team(root)
         for kind, hours in record["work_hours"].items():
             until = datetime.now(timezone.utc) + timedelta(hours=hours)
             owner = (root / "owner.key").read_text().strip()
+            actions = autopilot.ACTIONS if policy and kind in policy["release"] else ["work"]
             for index, name in enumerate(cfg["files"]):
                 board.apply(root, owner, dict(op="grant", id=kind + "-" + str(index), project=cfg["project"],
-                            requester=cfg["requester"], kind=kind, scope=name, actions=["work"],
+                            requester=cfg["requester"], kind=kind, scope=name, actions=actions,
                             until=until.strftime("%Y-%m-%dT%H:%M:%SZ")))
         with (home / "WISHLIST.md").open("x", encoding="utf-8") as out:
             out.write("# Wish list\n\n")
         for name, value in (("runner.json", cfg), ("sleigh.json", record)):
             (home / name).write_text(json.dumps(value, indent=2) + "\n")
         wishlist.write_status(root, [], "ready", markdown=True)
-        result = diagnose(home)
+        result = diagnose(home, installing=True)
         require(result["status"] == "ready", "New workspace failed Elf Check")
+        if policy and policy["login"]:
+            autopilot.install_login(home)
     except BaseException:
         shutil.rmtree(home)
         raise
-    if args.watch:
+    if record["watch"]:
         result = start(home)
     return result | dict(smoke="passed", reused=False)

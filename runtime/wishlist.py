@@ -3,6 +3,7 @@
 from hashlib import sha256
 from pathlib import Path
 import re
+import json
 import tempfile
 
 from .rules import identifier, require, text
@@ -96,19 +97,33 @@ def describe(task):
 
 
 def write_status(board, tasks, status, *, markdown=False):
+    scope = ""
     if markdown:
+        manifest = board.parent / "sleigh.json"
+        if manifest.is_file():
+            policy = json.loads(manifest.read_text()).get("autopilot", {})
+            if policy.get("mode") == "stage":
+                scope = "Private staging only. No public release. "
+            elif policy.get("mode") == "site":
+                scope = "Static site. Private Git branch only. "
         # Indented code keeps wish text, URLs and answers inert in Markdown viewers.
-        lines = ["# Santa", "", "    " + status]
+        lines = ["# Santa", "", "    " + scope + status]
         for task in tasks:
-            line = f'{task["id"]} | {task["title"]} | {describe(task)}'
+            line = f'{task["id"]} | {task["title"]} | {detail_for(task, scope)}'
             lines.append("    " + " ".join(line.split()))
         save_status(board.parent / "STATUS.md", lines)
 
     lines = ["Santa | " + status]
     for task in tasks:
-        detail = f'{task["id"]} | {task["title"]} | {describe(task)}'
+        detail = f'{task["id"]} | {task["title"]} | {detail_for(task, scope)}'
         lines.append(" ".join(detail.split()))
     save_status(board / "status.txt", lines)
+
+
+def detail_for(task, scope):
+    if scope.startswith("Private") and task["status"] == "live":
+        return "Staged and checked locally. " + task["merged_commit"][:12]
+    return describe(task)
 
 
 def save_status(dest, lines):

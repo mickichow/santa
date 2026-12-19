@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-from . import board, flow, wishlist
+from . import autopilot, board, flow, wishlist
 from .candidate import Candidate
 from .review import StaleCandidate, pin
 from .rules import Invalid, require, reversible
@@ -36,10 +36,17 @@ def running(root):
     return False
 
 
+def snapshot(root):
+    database = (root / "state.sqlite3").as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(database, uri=True)) as db:
+        require(db.execute("PRAGMA quick_check").fetchone() == ("ok",), "Inspect the board backup")
+        return json.loads(db.execute("SELECT body FROM board WHERE id=1").fetchone()[0])
+
+
 def managed(home):
     private(home)
     for name in ("runner.json", "sleigh.json", "WISHLIST.md", "board", "checkout", "board/state.sqlite3",
-                 "checkout/.git", "STATUS.md", "board/status.txt", "stop"):
+                 "checkout/.git", "STATUS.md", "board/status.txt", "stop", "suspended", "remaining"):
         require(not (home / name).is_symlink(), "Unexpected link at " + name)
     for name in ("runner.json", "sleigh.json", "WISHLIST.md", "board/state.sqlite3"):
         require((home / name).is_file(), "Missing " + name + ". Restore it from the private backup")
@@ -50,28 +57,34 @@ def managed(home):
             and raw["wishlist"] == str(home / "WISHLIST.md"), "Restore the approved profile")
     cfg = flow.profile(home / "runner.json")
     original = Path(record["original"])
-    require(program_hashes(cfg, original) == record["programs"],
+    policy = record.get("autopilot")
+    programs = cfg.copy()
+    if policy:
+        autopilot.receipt(home, record)
+        require(policy["runtime"] == autopilot.runtime_digest(), "Autopilot runtime changed. Review setup")
+        if policy.get("rehearsal"):
+            programs["rehearse"] = policy["rehearsal"]
+    require(program_hashes(programs, original) == record["programs"],
             "A trusted program changed. Review it before setting up a new home")
     copy = Candidate(cfg["repo"], cfg["project"], cfg["branch"])
     copy.git("merge-base", "--is-ancestor", record["revision"], copy.base)
     require(all(v is not None for v in copy.read(cfg["files"], {}).values()), "Missing scoped file")
     source = inspect(original, cfg["branch"])
-    require(source.project == cfg["project"] and source.base == copy.base,
+    if policy:
+        autopilot.lineage(snapshot(cfg["board"]), record["revision"], copy)
+    require(source.project == cfg["project"] and source.base == (record["revision"] if policy else copy.base),
             "Project or branch moved. Reconcile the original and private checkout")
     return cfg, copy
 
 
-def diagnose(home, repair=False):
+def diagnose(home, repair=False, live=False, installing=False):
     private(home)
     home = home.resolve()
     cfg, copy = managed(home)
     root = cfg["board"]
     busy = running(root)
     require(not repair or not busy, "Stop polling before repairing reports")
-    database = (root / "state.sqlite3").as_uri() + "?mode=ro"
-    with closing(sqlite3.connect(database, uri=True)) as db:
-        require(db.execute("PRAGMA quick_check").fetchone() == ("ok",), "Inspect the board backup")
-        state = json.loads(db.execute("SELECT body FROM board WHERE id=1").fetchone()[0])
+    state = snapshot(root)
     require(state.get("schema") in range(1, 6) and
             all(state[k] == cfg[k] for k in ("project", "branch", "environment")), "Wrong board or version")
     require(state["members"] == {v: k for k, v in flow.TEAM.items()}, "Check named workers")
@@ -89,7 +102,7 @@ def diagnose(home, repair=False):
     issues = []
     if state["paused"]:
         issues.append("Board paused")
-    if state.get("delivery"):
+    if state.get("delivery") and not busy:
         issues.append("Inspect the pending delivery before retrying")
     for item in items.values():
         require(item["requester"] == cfg["requester"] and
@@ -123,21 +136,55 @@ def diagnose(home, repair=False):
             plan = task["plan"]
             undo = "reversible" if reversible(task) else "manual recovery needed"
             merges[task["id"]] = f'{task["decision"]["risk"]} risk, {undo}. Affected files include ' + ", ".join(plan["files"])
+    record = json.loads((home / "sleigh.json").read_text())
+    policy = record.get("autopilot")
+    require(not live or policy and policy["mode"] == "site", "Use --live with a configured static site")
+    details = {}
+    if policy:
+        details = dict(mode=policy["mode"], remaining=autopilot.remaining(home, policy),
+                       authorized=autopilot.current(state, policy), suspended=(home / "suspended").exists(),
+                       login=policy["login"], rehearsal=autopilot.receipt(home, record))
+        if policy["login"] and not installing and not autopilot.installed(policy):
+            issues.append("Login registration changed or missing")
+        details["evidence"] = "host_report" if policy["mode"] == "kit" else "local_trial"
+        details["host_tests"] = policy.get("tests", [])
+        if not details["authorized"]:
+            issues.append("Autopilot authority expired or revoked")
+        if not details["remaining"]:
+            issues.append("Autopilot action limit reached")
+        if state.get("correction"):
+            issues.append("Inspect the rollback and authorize correction separately")
+        if "site" in policy and not state.get("delivery"):
+            details["serving"] = autopilot.readback(policy, copy, tasks, network=live)
+            details["http"] = "passed" if live else "not_checked"
+        if state.get("delivery"):
+            details["pending"] = state["delivery"]["action"]
+            if live:
+                issues.append("Wait for the delivery reservation to clear")
+    statuses = {t["id"]: t["status"] for t in tasks}
+    if details.get("mode") == "stage":
+        statuses = {key: "staged" if value == "live" else value for key, value in statuses.items()}
     return dict(status="blocked" if issues else "ready", issues=issues, repaired=repaired,
                 project=cfg["project"], branch=cfg["branch"], revision=copy.base, running=busy,
                 wishlist=str(cfg["wishlist"]), report=str(home / "STATUS.md"), pending=len(pending),
-                tasks={t["id"]: t["status"] for t in tasks}, active_grants=active, merge_risk=merges,
+                tasks=statuses, active_grants=active, merge_risk=merges,
                 attention={t["id"]: wishlist.describe(t) for t in tasks if t["decision"]["blockers"]
                            or t["status"] in ("failed", "needs_answer", "rolled_back") or t.get("review_hold")},
-                delivery="configured" if "driver" in cfg else "disabled", external_services="not_checked")
+                delivery="configured" if "driver" in cfg else "disabled", autopilot=details or None,
+                external_services="static_page_checked" if details.get("http") == "passed" else "not_checked")
 
 
 def start(home):
     result = diagnose(home)
     require(result["status"] == "ready" and not result["running"], "Check readiness and stop other runners")
     (home / "stop").unlink(missing_ok=True)
+    (home / "suspended").unlink(missing_ok=True)
+    if result["autopilot"]:
+        result["autopilot"]["suspended"] = False
     command = [sys.executable, "-B", "-m", "runtime", "run", str(home.resolve() / "runner.json"),
                "--execute", "--interval", "5", "--steps", "100"]
+    if result["autopilot"]:
+        command.extend(["--deliver", flow.profile(home / "runner.json")["environment"]])
     child = subprocess.Popen(command, cwd=Path(__file__).resolve().parents[1], start_new_session=True,
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              env={k: v for k, v in os.environ.items() if not k.startswith("PYTHON")})
@@ -154,14 +201,28 @@ def start(home):
 
 def elf_check(args):
     home = args.home
+    if args.resume:
+        result = diagnose(home)
+        policy = result["autopilot"]
+        require(policy and policy["login"], "Login resume is not enabled")
+        if result["running"] or result["issues"] or policy["suspended"] or (home / "stop").exists():
+            return result
+        profile = home / "runner.json"
+        for event in flow.run(profile, execute=True, delivery=flow.profile(profile)["environment"],
+                              interval=5, steps=100):
+            pass
+        return event
     if args.stop:
         private(home)
         require((home / "sleigh.json").is_file() and not (home / "stop").is_symlink(),
                 "Expected a managed Santa home")
+        if json.loads((home / "sleigh.json").read_text()).get("autopilot"):
+            require(not (home / "suspended").is_symlink(), "Invalid stop flag")
+            (home / "suspended").touch(exist_ok=True)
         if running(home / "board"):
             (home / "stop").touch(exist_ok=True)
             return {"status": "stop_requested"}
         return {"status": "stopped"}
     if args.start:
         return start(home)
-    return diagnose(home, repair=args.repair)
+    return diagnose(home, repair=args.repair, live=args.live)
