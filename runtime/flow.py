@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import time
 
-from . import agent, wishlist
+from . import agent, copy_proof, wishlist
 from .board import apply, enroll
 from .candidate import Candidate
 from .planner import plan
@@ -19,7 +19,7 @@ TEAM = dict(elves="router", santa="intake", workshop="north", reviewer="check")
 REQUIRED = {"project", "branch", "environment", "board", "repo", "wishlist", "requester",
             "files", "check", "probe"}
 CUSTOM = {"planner", "author", "reviewer"}
-OPTIONAL = {"codex", "model", "driver", "live_probe", "rules", "areas"} | CUSTOM
+OPTIONAL = {"codex", "model", "driver", "live_probe", "rules", "areas", "markdown"} | CUSTOM
 HALT = {"held", "occupied", "stale", "rolled_back", "preflight_failed", "sync_required"}
 
 
@@ -34,7 +34,8 @@ def profile(filename):
     data = json.loads(filename.read_text(encoding="utf-8"))
     require(isinstance(data, dict) and REQUIRED <= set(data) <= REQUIRED | OPTIONAL,
             "Check required and unknown profile fields")
-    require(all(isinstance(v, str) and v.strip() for k, v in data.items() if k not in ("files", "areas")),
+    require(type(data.get("markdown", False)) is bool, "Expected a boolean markdown option")
+    require(all(isinstance(v, str) and v.strip() for k, v in data.items() if k not in ("files", "areas", "markdown")),
             "Expected nonempty profile strings")
     identifier(data["requester"])
     files = unique(data["files"], path)
@@ -68,6 +69,12 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
 
     cfg = profile(filename)
     board, repo = cfg["board"], cfg["repo"]
+    home = Path(filename).resolve().parent
+    markdown = cfg.get("markdown", False)
+    if markdown or (home / "sleigh.json").exists():
+        from .elf import managed
+        require(markdown and Path(filename).resolve() == home / "runner.json", "Use the managed runner")
+        managed(home)
     target = {k: cfg[k] for k in ("project", "branch", "environment")}
     require(1 <= steps <= 1000 and (interval is None or interval > 0), "Invalid run limits")
     require(draft_pr is None or (execute and draft_pr == cfg["project"]), "Wrong draft PR target")
@@ -99,11 +106,21 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
     def status(label):
         state = snapshot()
         if execute:
-            wishlist.write_status(board, state["tasks"], label)
+            wishlist.write_status(board, state["tasks"], label, markdown=markdown)
         return dict(status=label, tasks={t["id"]: t["status"] for t in state["tasks"]})
+
+    def stop_requested():
+        if execute and markdown and (home / "stop").exists():
+            (home / "stop").unlink()
+            return True
+        return False
 
     def advance(tasks):
         if delivery:
+            if markdown and any(t["status"] in ("merged", "verified") for t in tasks.values()):
+                managed(home)
+            if stop_requested():
+                return {"status": "stopped"}
             result = deliver(board, key("rudolph"), repo, **target, driver=cfg["driver"],
                              probe=cfg["live_probe"], execute=True)
             if result["status"] not in ("idle", "blocked"):
@@ -114,6 +131,8 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
             offer = next((o for o in queue["offers"] if o["role"] == role), None)
             if not offer:
                 continue
+            if markdown:
+                managed(home)
             require(offer["worker"] == TEAM[role] and offer["id"] in tasks, "Unexpected assignment")
             if role in ("santa", "workshop"):
                 source = Candidate(repo, cfg["project"], cfg["branch"])
@@ -125,10 +144,16 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
                     return dict(stage=role, id=offer["id"], status="sync_required")
             args = (board, key(role), repo)
             common = dict(project=cfg["project"])
+            if stop_requested():
+                return {"status": "stopped"}
             if role == "reviewer":
                 result = review(*args, **common, **settings("reviewer"), probe=cfg["probe"])
             elif role == "workshop":
                 result = work(*args, **common, **settings("author"), check=cfg["check"], draft_pr=draft_pr)
+            elif (markdown and os.path.samefile(cfg["check"], copy_proof.__file__)
+                  and not copy_proof.requested(tasks[offer["id"]])):
+                result = call("santa", "ask", id=offer["id"], version=offer["version"], ticket=offer["ticket"],
+                              question='Which exact edit? Reply with Replace "old" with "new".')
             else:
                 result = plan(*args, **common, **settings("planner"), known=tasks, files=cfg["files"],
                               areas=cfg["areas"],
@@ -151,11 +176,14 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
         while True:
             state = snapshot()
             tasks = {item["id"]: item for item in state["tasks"]}
+            if stop_requested():
+                yield status("stopped")
+                return
             if state["paused"] or call("rudolph", "deliveries")["pending"]:
                 yield status("paused" if state["paused"] else "held")
                 return
             try:
-                pending = wishlist.changes(cfg["wishlist"], tasks, cfg["requester"])
+                pending = wishlist.changes(cfg["wishlist"], tasks, cfg["requester"], markdown=markdown)
             except ValueError:
                 status("check wish list")
                 raise
@@ -174,8 +202,14 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
                     box = call(role, "inbox")
                     require(box["role"] == role and box["worker"] == TEAM[role], "Wrong role key")
             for command in pending:
+                if stop_requested():
+                    yield status("stopped")
+                    return
                 call("wish", **command)
                 yield dict(stage="wish", id=command["id"], status=command["op"])
+            if stop_requested():
+                yield status("stopped")
+                return
             if pending:
                 tasks = {t["id"]: t for t in snapshot()["tasks"]}
             if any(t["status"] == "working" for t in tasks.values()):
@@ -186,6 +220,9 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
             except (ValueError, OSError):
                 status("stopped")
                 raise
+            if result and result["status"] == "stopped":
+                yield status("stopped")
+                return
             if result:
                 steps -= 1
                 label = result["status"]

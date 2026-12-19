@@ -1,12 +1,14 @@
 """A trusted, single-requester text list. Stable IDs make imports replayable."""
 
+from hashlib import sha256
 from pathlib import Path
+import re
 import tempfile
 
 from .rules import identifier, require, text
 
 
-def changes(filename, tasks, requester):
+def changes(filename, tasks, requester, *, markdown=False):
     source = Path(filename)
     require(source.is_file() and not source.is_symlink() and source.stat().st_size <= 1024 * 1024,
             "Expected a regular wish list up to 1 MiB")
@@ -14,7 +16,13 @@ def changes(filename, tasks, requester):
     for number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip() or line.lstrip().startswith("#"):
             continue
-        label, sep, title = line.partition("|")
+        bullet = markdown and line.startswith("- ")
+        if bullet:
+            title = text(line[2:].strip())
+            label = "W-" + sha256(title.encode()).hexdigest()[:12]
+            sep = True
+        else:
+            label, sep, title = line.partition("|")
         label, title = label.strip(), title.strip()
         require(sep and label not in seen, f"Missing separator or repeated entry at line {number}")
         seen.add(label)
@@ -35,7 +43,7 @@ def changes(filename, tasks, requester):
                     f"Stale question at line {number}")
             pending.append(dict(op="answer", id=key, version=item["version"], answer=title))
             continue
-        priority, sep, rest = title.partition("|")
+        priority, sep, rest = title.partition("|") if not bullet else ("", "", "")
         rank = 3
         if sep:
             require(priority.strip() in ("1", "2", "3", "4", "5"), f"Invalid priority at line {number}")
@@ -47,6 +55,9 @@ def changes(filename, tasks, requester):
                     f"Imported wish changed at line {number}. Use a fresh ID for a new wish")
             continue
         pending.append(dict(op="add", id=key, title=title, priority=rank, requester=requester))
+    if markdown:
+        require(all(k in seen for k in tasks if re.fullmatch("W-[a-f0-9]{12}", k)),
+                "Restore imported bullets before appending new wishes")
     return pending
 
 
@@ -73,6 +84,10 @@ def describe(task):
     if state == "live":
         return "Live and checked. " + task["merged_commit"][:12]
     holds = task["decision"]["blockers"]
+    if holds == ["approval:merge"]:
+        return "Verified. Awaiting merge approval."
+    if holds == ["approval:work"]:
+        return "Ready. Awaiting permission to start work."
     if holds:
         return state.capitalize() + ". Waiting for " + ", ".join(holds)
     return dict(new="Waiting for Santa.", ready="Ready for Workshop.", working="In progress.",
@@ -80,16 +95,27 @@ def describe(task):
                 merged="Merged. Awaiting deployment and rollback clearance.")[state]
 
 
-def write_status(board, tasks, status):
+def write_status(board, tasks, status, *, markdown=False):
+    if markdown:
+        # Indented code keeps wish text, URLs and answers inert in Markdown viewers.
+        lines = ["# Santa", "", "    " + status]
+        for task in tasks:
+            line = f'{task["id"]} | {task["title"]} | {describe(task)}'
+            lines.append("    " + " ".join(line.split()))
+        save_status(board.parent / "STATUS.md", lines)
+
     lines = ["Santa | " + status]
     for task in tasks:
         detail = f'{task["id"]} | {task["title"]} | {describe(task)}'
         lines.append(" ".join(detail.split()))
+    save_status(board / "status.txt", lines)
+
+
+def save_status(dest, lines):
     body = "\n".join(lines) + "\n"
-    dest = board / "status.txt"
     require(not dest.is_symlink(), "Invalid status destination")
     if dest.exists() and dest.read_text(encoding="utf-8") == body:
         return
-    with tempfile.NamedTemporaryFile(mode="w", dir=board, encoding="utf-8", delete=False) as out:
+    with tempfile.NamedTemporaryFile(mode="w", dir=dest.parent, encoding="utf-8", delete=False) as out:
         out.write(body)
     Path(out.name).replace(dest)

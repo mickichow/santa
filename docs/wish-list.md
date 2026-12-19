@@ -36,6 +36,8 @@ Blank lines and lines beginning with `#` are ignored. Use up to 500 characters p
 
 ## Set up once
 
+For an existing checkout, [Sleigh Ride](sleigh-ride.md) automates these steps. It adds Markdown bullets and an optional bounded background process. The manual profile below keeps the original text format.
+
 Use one dedicated board, checkout and trusted requester. The operator owns the controller and its profile. Only the authenticated requester should be able to edit the list. The file cannot prove identity. Do not connect a public or shared inbox directly to standing approvals.
 
 1. Choose a new private directory for `board` and create an empty text file for wishes outside both the checkout and the board. Initialize the team.

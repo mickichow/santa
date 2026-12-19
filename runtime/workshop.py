@@ -1,6 +1,7 @@
 """Consume one named Elves assignment, produce a checked branch and hand it to review."""
 
 import os
+from pathlib import Path
 import sqlite3
 import time
 
@@ -86,8 +87,10 @@ def work(board, token, repo, *, program, check, project, codex=False, model=None
         if sum(len(value.encode()) for value in after.values() if value is not None) > LIMIT:
             return hold(f"Combined candidate exceeds {LIMIT // 1024} KiB. Split the task.")
         stage = "check"
-        observation = agent.run(check, dict(before=before, after=after, plan=plan,
-                                            base=source.base), deadline, live)
+        request = dict(before=before, after=after, plan=plan, base=source.base)
+        if os.path.samefile(check, Path(__file__).with_name("copy_proof.py")):
+            request["issue"] = dict(title=task["title"], answers=task["answers"])
+        observation = agent.run(check, request, deadline, live)
         require(set(observation) == {"effects"}, "Invalid check report")
         hazards = set(effects(observation["effects"])) - known
         if hazards:
