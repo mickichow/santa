@@ -109,10 +109,18 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
             wishlist.write_status(board, state["tasks"], label, markdown=markdown)
         return dict(status=label, tasks={t["id"]: t["status"] for t in state["tasks"]})
 
+    def stop_requested():
+        if execute and markdown and (home / "stop").exists():
+            (home / "stop").unlink()
+            return True
+        return False
+
     def advance(tasks):
         if delivery:
             if markdown and any(t["status"] in ("merged", "verified") for t in tasks.values()):
                 managed(home)
+            if stop_requested():
+                return {"status": "stopped"}
             result = deliver(board, key("rudolph"), repo, **target, driver=cfg["driver"],
                              probe=cfg["live_probe"], execute=True)
             if result["status"] not in ("idle", "blocked"):
@@ -136,6 +144,8 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
                     return dict(stage=role, id=offer["id"], status="sync_required")
             args = (board, key(role), repo)
             common = dict(project=cfg["project"])
+            if stop_requested():
+                return {"status": "stopped"}
             if role == "reviewer":
                 result = review(*args, **common, **settings("reviewer"), probe=cfg["probe"])
             elif role == "workshop":
@@ -166,8 +176,7 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
         while True:
             state = snapshot()
             tasks = {item["id"]: item for item in state["tasks"]}
-            if execute and markdown and (home / "stop").exists():
-                (home / "stop").unlink()
+            if stop_requested():
                 yield status("stopped")
                 return
             if state["paused"] or call("rudolph", "deliveries")["pending"]:
@@ -193,8 +202,14 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
                     box = call(role, "inbox")
                     require(box["role"] == role and box["worker"] == TEAM[role], "Wrong role key")
             for command in pending:
+                if stop_requested():
+                    yield status("stopped")
+                    return
                 call("wish", **command)
                 yield dict(stage="wish", id=command["id"], status=command["op"])
+            if stop_requested():
+                yield status("stopped")
+                return
             if pending:
                 tasks = {t["id"]: t for t in snapshot()["tasks"]}
             if any(t["status"] == "working" for t in tasks.values()):
@@ -205,6 +220,9 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
             except (ValueError, OSError):
                 status("stopped")
                 raise
+            if result and result["status"] == "stopped":
+                yield status("stopped")
+                return
             if result:
                 steps -= 1
                 label = result["status"]

@@ -52,11 +52,18 @@ def inspect(repo, branch):
 
 
 def inventory(source):
-    names = source.git("ls-tree", "-r", "--name-only", "-z", source.base, raw=True).decode().split("\0")[:-1]
-    paths = sorted(names)
+    names = source.git("ls-tree", "-r", "--name-only", "-z", source.base, raw=True).split(b"\0")[:-1]
+    paths = []
+    for name in names:
+        try:
+            paths.append(name.decode("utf-8"))
+        except UnicodeDecodeError:
+            continue
+    paths.sort()
+
     def some(pattern):
         return [s for s in paths if re.search(pattern, s, re.I)][:10]
-    return dict(stack=sorted({v for k, v in MARKERS.items() if k in paths}),
+    return dict(skipped_names=len(names) - len(paths), stack=sorted({v for k, v in MARKERS.items() if k in paths}),
                 rules=some(r"(^|/)(AGENTS|CLAUDE|CONTRIBUTING|GLOSSARY|DECISIONS)[.]md$"),
                 tests=some(r"(^|/)(tests?/|test_|pytest|playwright[.]config|vitest[.]config)|[.](test|spec)[.]"),
                 delivery=some(r"^([.]github/workflows/|Dockerfile|vercel[.]json|netlify[.]toml|fly[.]toml)"),

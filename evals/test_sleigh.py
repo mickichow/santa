@@ -335,3 +335,25 @@ class SleighTest(unittest.TestCase):
         self.assertIn(item["id"], result["issues"][0])
         self.assertIn("Base changed", result["issues"][0])
         self.assertEqual(self.owner("history"), history)
+
+    def test_stop_after_intake_prevents_new_role(self):
+        self.setup_home("--allow-work", "copy", "1")
+        self.wishes.write_text(WISH)
+        stream = run(self.profile, execute=True)
+        self.addCleanup(stream.close)
+        self.assertEqual(next(stream)["stage"], "wish")
+        self.assertEqual(self.cli("elf-check", self.home, "--stop")["status"], "stop_requested")
+        with patch("runtime.flow.plan") as planner:
+            self.assertEqual([x["status"] for x in stream], ["stopped"])
+            planner.assert_not_called()
+        self.assertFalse((self.home / "stop").exists())
+        self.assertEqual(self.owner("list")["tasks"][0]["status"], "new")
+
+    def test_unrelated_legacy_filename_does_not_block_setup(self):
+        blob = self.git("rev-parse", "HEAD:README.md")
+        self.git("update-index", "--add", "--cacheinfo", "100644", blob, b"legacy-\xe9.txt")
+        self.git("-c", "user.name=Demo", "-c", "user.email=demo", "-c", "commit.gpgSign=false",
+                 "commit", "-qm", "Legacy filename")
+        preview = self.cli(*self.options, "--file", "README.md")
+        self.assertEqual(preview["findings"]["skipped_names"], 1)
+        self.assertEqual(preview["profile"]["files"], ["README.md"])
