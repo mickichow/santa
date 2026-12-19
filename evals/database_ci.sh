@@ -10,6 +10,12 @@ psql -X -w -v ON_ERROR_STOP=1 -h "$root" -p 5432 -d postgres <<'SQL'
 CREATE ROLE inspector LOGIN;
 CREATE TABLE library(label text);
 GRANT SELECT ON library TO inspector;
+CREATE ROLE migrator LOGIN;
+GRANT CREATE ON DATABASE postgres TO migrator;
+CREATE TABLE books(id integer PRIMARY KEY, label text);
+INSERT INTO books VALUES (1, 'fiction'), (2, NULL), (3, 'fiction');
+ALTER TABLE books OWNER TO migrator;
+GRANT SELECT ON books TO inspector;
 SQL
 export SANTA_TEST_PG="$root"
 python3 -m unittest discover -v -s evals

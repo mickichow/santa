@@ -180,7 +180,11 @@ def remote(app, revision, wait=False):
 
 
 def observe(app, source, revision, settling=False):
-    infrastructure.database(app)
+    journal = source.repo.parent / "migration.json"
+    migration = app.get("infrastructure", {}).get("database", {}).get("migration")
+    migrated = migration and journal.exists() and json.loads(infrastructure.private(journal).read_text())["state"] in (
+        "pending", "verified")
+    infrastructure.database(app, migrated=migrated)
     require(active(app, source) == revision, "Application switched during verification")
     expected = verified_rows(app, source, revision)
     provider = app.get("infrastructure", {}).get("provider")
@@ -222,7 +226,7 @@ def drive(app, source, data):
         if ready:
             ready = observe(app, source, serving)["proof"] == "pass"
             verified_rows(app, source, candidate)
-            if provider:
+            if provider and "pipeline" not in provider:
                 providers.staged(app, source, candidate)
         return dict(head=head, tree=source.git("rev-parse", head + "^{tree}"), active=serving,
                     candidate=candidate, ready=ready)
@@ -235,6 +239,10 @@ def drive(app, source, data):
                     "Stale application revision")
             changes = source.git("diff", "--name-only", "--no-renames", head, candidate).splitlines()
             require(changes and set(changes) <= set(app["files"]), "Unexpected application changes")
+            if provider and "pipeline" in provider:
+                from .staging import prepare as prepare_stage
+                require(source.git("rev-parse", branch) == candidate, "Candidate changed before staging")
+                prepare_stage(app, source, head, candidate)
             commands = f"verify {branch} {candidate}\nupdate {source.base_ref} {candidate} {head}\n"
             source.git("update-ref", "--stdin", data=commands.encode())
             return dict(revision=candidate)
@@ -246,7 +254,7 @@ def drive(app, source, data):
             verified_rows(app, source, desired)
             if provider:
                 providers.staged(app, source, desired)
-            infrastructure.database(app)
+            infrastructure.database(app, migrated=True)
             if not provider:
                 prepare(app, source, desired)
         else:
@@ -291,6 +299,10 @@ def rehearsal(app, source):
         # An inert trailing newline exercises packaging without inventing a feature.
         sha = trial.build({name: body.rstrip("\n") + ("\n" if not body.endswith("\n") else "")},
                           "workshop/rehearse", lambda: None)
+        pipeline = "pipeline" in app.get("infrastructure", {}).get("provider", {})
+        if pipeline:
+            from .staging import prepare as prepare_stage
+            prepare_stage(app, trial, base, sha, dry=True)
         meta = dict(source=dict(branch="workshop/rehearse"), candidate=sha, base=base,
                     tree=trial.git("rev-parse", sha + "^{tree}"))
         drive(target, trial, dict(meta, op="merge", expected=base))
@@ -304,7 +316,7 @@ def rehearsal(app, source):
     if app["url"]:
         require(observe(app, source, source.base) == first, "Application baseline differs from local checks")
     return dict(revision=base, candidate=sha, baseline=first["fingerprint"], trial=changed["fingerprint"],
-                sqlite=app.get("sqlite"), baseline_reads=sorted(app.get("infrastructure", {}).keys()),
+                pipeline_dry_run=pipeline, sqlite=app.get("sqlite"), baseline_reads=sorted(app.get("infrastructure", {}).keys()),
                 restored=restored["fingerprint"], tests=app["tests"], isolated=True, results=dict.fromkeys(REPORT, "pass"))
 
 

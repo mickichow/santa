@@ -53,8 +53,8 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def send(self, value, revision=None):
-        self.send_response(200)
+    def send(self, value, revision=None, status=200):
+        self.send_response(status)
         if revision is not None:
             self.send_header("X-Revision", revision)
         self.end_headers()
@@ -70,30 +70,66 @@ class PromotionTest(AppFixture):
         self.fault = ""
         case = self
 
+        self.events = []
+        self.deployment = None
+
         class Cluster(Handler):
+            def do_POST(self):
+                case.assertEqual(self.headers["Authorization"], "Bearer trial")
+                item = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                dry = self.path.endswith("?dryRun=All")
+                case.events.append(("trial " if dry else "") + item["kind"])
+                if item["kind"] == "ConfigMap":
+                    case.assertTrue(item["immutable"])
+                    if not dry:
+                        case.assertEqual(set(item["data"].values()), {PYTHON, "Help"})
+                else:
+                    pod = item["spec"]["template"]["spec"]
+                    case.assertFalse(pod["automountServiceAccountToken"])
+                    case.assertTrue(pod["securityContext"]["runAsNonRoot"])
+                    item["metadata"].update(uid="pool", generation=1)
+                    if not dry:
+                        case.deployment = item
+                self.send(item, status=201)
+
             def do_GET(self):
-                case.assertEqual(self.path, "/api/v1/namespaces/example/services/web")
-                case.assertEqual(self.headers["Authorization"], "Bearer synthetic")
+                if "/deployments/" in self.path:
+                    case.assertEqual(self.headers["Authorization"], "Bearer trial")
+                    case.assertTrue(self.path.endswith(case.deployment["metadata"]["name"]))
+                    self.send(case.deployment | dict(status=dict(observedGeneration=1,
+                                                                availableReplicas=1, updatedReplicas=1)))
+                    return
+                stage = self.path.endswith("/preview")
+                name = "preview" if stage else "web"
+                case.assertEqual(self.path, "/api/v1/namespaces/example/services/" + name)
+                case.assertEqual(self.headers["Authorization"], "Bearer trial" if stage else "Bearer synthetic")
                 case.requests.append(self.command)
                 self.send(dict(kind="Service", apiVersion="v1",
-                               metadata=dict(uid="immutable", namespace="example", name="web",
-                                             resourceVersion=str(len(case.switched) + 1)),
-                               spec=dict(selector={"santa-revision": case.current, "component": "web"})))
+                               metadata=dict(uid="stage" if stage else "immutable", namespace="example", name=name,
+                                             resourceVersion=str((case.events.count("stage") if stage else len(case.switched)) + 1)),
+                               spec=dict(selector={"santa-revision": case.stage if stage else case.current,
+                                                   "component": "web"})))
 
             def do_PATCH(self):
                 changes = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                stage = self.path.endswith("/preview")
                 case.assertEqual(self.headers["Content-Type"], "application/json-patch+json")
                 case.assertEqual(changes[:-1], [
-                    dict(op="test", path="/metadata/uid", value="immutable"),
-                    dict(op="test", path="/metadata/resourceVersion", value=str(len(case.switched) + 1)),
-                    dict(op="test", path="/spec/selector/santa-revision", value=case.current)])
+                    dict(op="test", path="/metadata/uid", value="stage" if stage else "immutable"),
+                    dict(op="test", path="/metadata/resourceVersion", value="1" if stage else str(len(case.switched) + 1)),
+                    dict(op="test", path="/spec/selector/santa-revision", value=case.stage if stage else case.current)])
                 case.assertEqual(changes[-1]["op"], "replace")
                 case.assertEqual(changes[-1]["path"], "/spec/selector/santa-revision")
                 if case.conflict:
                     self.send_error(409)
                     return
-                case.current = changes[-1]["value"]
-                case.switched.append(case.current)
+                if stage:
+                    case.events.append("stage")
+                    case.stage = changes[-1]["value"]
+                else:
+                    case.events.append("live")
+                    case.current = changes[-1]["value"]
+                    case.switched.append(case.current)
                 self.do_GET()
 
         def origin(label):
@@ -102,6 +138,8 @@ class PromotionTest(AppFixture):
                     rev = case.stage if label == "stage" else case.current
                     case.requests.append((label, self.path, rev))
                     body = b"Hlep" if rev == case.base else b"Help"
+                    if label == "stage" and case.fault == "stage" and rev != case.base:
+                        body = b"different"
                     if self.path == "/health":
                         body = b"ready"
                         if label == "second" and case.fault == "regression" and rev != case.base:
@@ -125,6 +163,33 @@ class PromotionTest(AppFixture):
         self.spec = self.root / "deployment.json"
         private(self.spec, json.dumps(self.target))
         self.options.extend(["--infrastructure", self.spec, "--environment", "preview"])
+
+    def automated(self):
+        self.target["provider"]["pipeline"] = dict(service="preview", uid="stage",
+            credentials=private(self.root / "staging-token", "trial"), image="example/runtime@sha256:" + "4"*64)
+        private(self.spec, json.dumps(self.target))
+        self.addCleanup(self.stop)
+        self.assertEqual(self.setup_home()["autopilot"]["pipeline"], "managed")
+        self.assertEqual(self.events, ["trial ConfigMap", "trial Deployment"])
+        self.assertIsNone(self.deployment)
+        self.wishes.write_text(WISH)
+        self.wait(lambda: "Live and checked" in self.report.read_text() or not elf.running(self.board))
+
+    def test_managed_pipeline(self):
+        self.automated()
+        self.assertEqual(self.events[2:], ["ConfigMap", "Deployment", "stage", "live"], self.report.read_text())
+        self.assertEqual(self.switched, [self.stage])
+        self.assertNotEqual(self.stage, self.base)
+        self.assertIn("Live and checked", self.report.read_text())
+
+    def test_failed_stage_holds_without_promotion_or_retry(self):
+        self.fault = "stage"
+        self.automated()
+        self.assertTrue(self.owner("deliveries")["pending"], self.report.read_text())
+        self.cli("elf-check", self.home, "--start", error=True)
+        self.assertEqual(self.events[2:], ["ConfigMap", "Deployment", "stage"])
+        self.assertEqual(self.current, self.base)
+        self.assertFalse(self.switched)
 
     def promote(self):
         self.addCleanup(self.stop)
@@ -247,7 +312,7 @@ class DatabaseTest(unittest.TestCase):
             self.skipTest("Disposable PostgreSQL cluster runs in CI")
         with TemporaryDirectory() as tmp:
             db = dict(kind="postgres", host=directory, port=5432, database="postgres", user="inspector",
-                      schema="public", ca=None, credentials=private(Path(tmp) / "pass", ""),
+                      schema="public", ca=None, credentials=private(Path(tmp).resolve() / "pass", ""),
                       columns={"library": {"label": "text"}}, **infrastructure.binary("psql", Path(tmp)))
             app = dict(infrastructure=dict(database=db))
             infrastructure.database(app)
@@ -324,3 +389,68 @@ class LambdaTest(unittest.TestCase):
                 result = providers.switch(self.app, self.source, original, desired, self.base)
                 self.assertEqual(result["revision"], desired)
             self.assertEqual(self.writes, ["2", "1"])
+
+    def test_managed_lambda_real_cli(self):
+        if not shutil.which("aws"):
+            self.skipTest("AWS CLI wire test runs in CI")
+        from runtime.staging import lambda_stage
+        from base64 import b64decode
+        case = self
+        self.latest = dict(RevisionId="initial", FunctionArn=self.arn, CodeSha256=self.versions[0]["CodeSha256"],
+                           LastUpdateStatus="Successful", State="Active")
+        self.preview = dict(AliasArn=self.arn + ":preview", FunctionVersion="1", RevisionId="original")
+
+        class Stage(Handler):
+            def do_GET(self):
+                if self.path.endswith("/aliases/preview"):
+                    self.send(case.preview)
+                elif "/configuration?Qualifier=" in self.path:
+                    self.send(case.versions[int(self.path[-1]) - 1])
+                elif self.path.endswith("/configuration"):
+                    self.send(case.latest)
+                else:
+                    self.send_error(404)
+
+            def payload(self):
+                return json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+
+            def do_PUT(self):
+                payload = self.payload()
+                if self.path.endswith("/code"):
+                    case.assertEqual(payload["RevisionId"], "initial")
+                    case.assertEqual(b64decode(payload["ZipFile"]), providers.archive(case.app, case.source, case.sha))
+                    if payload.get("DryRun"):
+                        case.writes.append("dry")
+                        self.send({})
+                    else:
+                        case.writes.append("upload")
+                        case.latest.update(RevisionId="next", CodeSha256=case.versions[1]["CodeSha256"])
+                        self.send(case.latest)
+                else:
+                    case.assertTrue(self.path.endswith("/aliases/preview"))
+                    case.assertEqual(payload, dict(RevisionId="original", FunctionVersion="2"))
+                    case.writes.append("stage")
+                    case.preview.update(FunctionVersion="2", RevisionId="new")
+                    self.send(case.preview)
+
+            def do_POST(self):
+                case.assertTrue(self.path.endswith("/versions"))
+                case.assertEqual(self.payload(), dict(RevisionId="next", CodeSha256=case.latest["CodeSha256"],
+                                                       Description="santa:" + case.sha))
+                case.writes.append("publish")
+                self.send(case.versions[1])
+
+        url = serve(self, Stage)
+        self.p.update(infrastructure.binary("aws", self.root))
+        p = dict(self.p, alias="preview", credentials=private(self.root / "stage", Path(self.p["credentials"]).read_text()))
+
+        def local(settings, argv, env):
+            return infrastructure.invoke(settings, [*argv, "--endpoint-url", url], env)
+
+        with patch("runtime.providers.invoke", local):
+            for dry in (True, False):
+                lambda_stage(self.app, self.source, p, self.base, self.sha, dry, lambda: None)
+                if dry:
+                    self.assertEqual(self.writes, ["dry"])
+            self.assertEqual(self.writes, ["dry", "upload", "publish", "stage"])
+            self.assertEqual(self.current, "1")

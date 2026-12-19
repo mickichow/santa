@@ -47,4 +47,4 @@ Add `--environment preview --app-host "$root" "$origin"` to the preview and appr
 
 Use `python3 -B -m runtime elf-check "$home"` for local checks. Add `--live` to run a fresh isolated reference check and compare the configured host over HTTP. Staging alone never accesses a hosted application.
 
-For Lambda, Kubernetes, database checks or isolated migration trials, see [Provider and database integrations](infrastructure.md). Other provider APIs, remote merges, builds, process restarts, cache purges and live migrations need a [reviewed host kit](sleigh-ride.md#application-host-kit) or a separate operator process. Keep delivery disabled until the host can enforce the required permissions and recovery.
+For managed Lambda and Kubernetes staging, database checks, isolated trials or one bounded production column copy, see [Provider and database integrations](infrastructure.md). Other provider APIs, remote merges, builds, process restarts, cache purges and other live migrations need a [reviewed host kit](sleigh-ride.md#application-host-kit) or a separate operator process. Keep delivery disabled until the host can enforce the required permissions and recovery.
