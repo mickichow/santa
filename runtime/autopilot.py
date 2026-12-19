@@ -204,6 +204,8 @@ def receipt(home, record):
     policy = record["autopilot"]
     if "app" in policy:
         require(report["tests"] == policy["app"]["tests"] and report["baseline"] == report["restored"]
+                and report.get("sqlite") == policy["app"].get("sqlite")
+                and report.get("baseline_reads", []) == sorted(policy["app"].get("infrastructure", {}))
                 and re.fullmatch("[a-f0-9]{64}", report["baseline"]) and report["trial"] != report["baseline"],
                 "Missing application restoration evidence")
         return report["results"]
@@ -320,6 +322,8 @@ def readback(policy, copy, tasks, network=False):
             break
     if "app" in policy:
         app = policy["app"]
+        if "provider" in app.get("infrastructure", {}) and not network:
+            return "not_checked"
         require(app_host.active(app, copy) == head, "Application host drift")
         if network:
             require(app["url"] and app_host.observe(app, copy, head)["proof"] == "pass",

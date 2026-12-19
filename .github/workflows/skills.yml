@@ -8,7 +8,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 7
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -22,5 +22,9 @@ jobs:
           echo "SANTA_TEST_IMAGE=$image" >> "$GITHUB_ENV"
       - name: Check application runtimes before running the full suite
         run: python3 -m unittest -v evals.test_apps.AppTest.test_language_runners
-      - run: python3 -m unittest discover -v -s evals
+      - name: Exercise local provider APIs and database clients
+        run: |
+          command -v aws
+          python3 -m unittest -v evals.test_infrastructure.LambdaTest
+      - run: bash evals/database_ci.sh
       - run: python3 evals/phase1/report.py

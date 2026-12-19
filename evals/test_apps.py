@@ -59,7 +59,7 @@ print(json.dumps(dict(rows=rows, revision=data["revision"], tests=data["tests"])
 '''
 
 
-class AppTest(SleighFixture):
+class AppFixture(SleighFixture):
     def setUp(self):
         super().setUp()
         self.image = os.environ.get("SANTA_TEST_IMAGE")
@@ -145,6 +145,8 @@ class AppTest(SleighFixture):
         self.wishes.write_text(WISH)
         self.wait(lambda: "Live and checked" in self.report.read_text() or not elf.running(self.board))
 
+
+class AppTest(AppFixture):
     def test_generate_and_release(self):
         self.serve()
         preview = self.cli(*self.options)

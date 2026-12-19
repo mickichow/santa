@@ -44,6 +44,9 @@ def main():
     ride.add_argument("--app-include", action="append", default=[], help="Additional read-only deployment file")
     ride.add_argument("--app-routes", nargs=2, metavar=("OUTCOME", "CONTROL"), help="Two safe GET paths")
     ride.add_argument("--app-host", nargs=2, metavar=("ROOT", "ORIGIN"), help="Existing release root and origin")
+    ride.add_argument("--infrastructure", type=Path, help="Private provider and database target description")
+    ride.add_argument("--app-sqlite", nargs=2, metavar=("SEED", "MIGRATION"),
+                      help="Exercise two committed SQL files in disposable SQLite databases")
     ride.add_argument("--resume-on-login", action="store_true", help="Register this Autopilot for future logins")
     ride.add_argument("--apply", metavar="CODE", help="Apply this exact preview")
     health = sub.add_parser("elf-check", help="Inspect a private Sleigh Ride workspace")

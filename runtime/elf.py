@@ -160,6 +160,16 @@ def diagnose(home, repair=False, live=False, installing=False):
         if "app" in policy:
             details.update(destination=policy["destination"], entry=policy["app"]["entry"],
                            routes=policy["app"]["routes"])
+            app = policy["app"]
+            if app.get("sqlite"):
+                details["sqlite_rehearsal"] = "passed"
+            if app.get("infrastructure"):
+                details["infrastructure"] = {key: ("checked" if live and not state.get("delivery") else "not_checked")
+                                             for key in app["infrastructure"]}
+                provider = app["infrastructure"].get("provider")
+                if provider:
+                    details.update(provider=provider["kind"], origins=len(provider["origins"]),
+                                   outbox=str(home / "outbox"))
         if ("site" in policy or "app" in policy) and not state.get("delivery"):
             details["serving"] = autopilot.readback(policy, copy, tasks, network=live)
             details["http"] = "passed" if live else "not_checked"

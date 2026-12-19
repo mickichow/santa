@@ -106,6 +106,8 @@ def write_status(board, tasks, status, *, markdown=False):
                 scope = "Private staging only. No public release. "
             elif policy.get("mode") == "application":
                 scope = "Application host. Private Git branch only. "
+                if status == "awaiting_staging":
+                    scope += "Waiting for staging to serve the verified outbox revision. "
             elif policy.get("mode") == "site":
                 scope = "Static site. Private Git branch only. "
         # Indented code keeps wish text, URLs and answers inert in Markdown viewers.
