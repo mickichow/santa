@@ -60,8 +60,22 @@ For a deterministic Python, Node or PHP app, [generate the five programs](applic
 - Use `--file` once per approved existing path, up to 32 files and 256 KiB combined. The default suggests README.md or a document from the preview. Use `--rules` to pass reviewed constraints to planning.
 - Use `--check` and `--probe` together for multiple paths or application code. Provide absolute paths to a trusted [Workshop check](workshop.md#agent-and-check-contracts) and [independent probe](check-it-twice.md#test-adapter-contract). Run these against synthetic data in isolation. Never automatically execute programs from the project.
 - Use `--codex` and optional `--model` or `--agents PLANNER AUTHOR REVIEWER` for external programs following the [agent contracts](wish-list.md#set-up-once). Set `--requester` to the authenticated requester's ID.
-- Each optional `--allow-work KIND HOURS` permits local work only. Repeat for another kind. The included check supports isolated, reversible `copy`. With trusted project checks choose `layout`, `isolated_fix`, `feature`, `refactor` or `dependency` as appropriate. Each file gets a separate grant. Multi-file or higher-risk work can require an individual approval under the [owner policy](task-board.md#owner-policy). A verified change awaits merge and holds its files. Review the candidate before proceeding.
+- Each optional `--allow-work KIND HOURS` permits local work only. Repeat for another kind. The included check supports isolated, reversible `copy`. With trusted project checks choose `layout`, `isolated_fix`, `feature`, `refactor` or `dependency` as appropriate. By default each file gets a separate grant. For an exact combination use the file set option below. Other multi-file or higher-risk work can require an individual approval under the [owner policy](task-board.md#owner-policy). A verified change awaits merge and holds its files. Review the candidate before proceeding.
 - To configure delivery supply `--environment`, `--driver` and `--live-probe` with trusted [release adapters](rudolph.md#adapter-contract). The basic watcher leaves both publication and delivery off. Use the separate [foreground runner](wish-list.md#run-and-monitor) with `$home/runner.json` and explicit permissions for those actions.
+
+## Code and its tests together
+
+When one change needs both an implementation and a regression test, preview the exact combination. Choose existing committed paths and trusted check and probe programs outside the checkout. Run candidate code only in an isolated test environment. Keep real credentials, network access and deployment tools out of the test process.
+
+```sh
+python3 -B -m runtime sleigh-ride "$project" --home "$new_home" \
+  --file src/format.py --file tests/test_format.py --work-set \
+  --allow-work feature 2 --check "$check" --probe "$probe" --watch
+```
+
+Check the preview's `work_set`, kind and duration before approving. After approval, repeat the same command with `--apply CODE`. This authorizes local work for that exact set of 2–32 files together. Both the plan and the candidate must cover every listed path. A subset, extra path, different kind or high risk needs a separate decision. Separate per-file grants stay separate. File sets exclude Autopilot, draft PR publication and delivery. A verified change remains in the private checkout. See the [Django pilot](../evals/framework/README.md) for a measured example.
+
+Use this flag only for a new workspace. On an existing board, the owner can [grant a file set](task-board.md#owner-policy) within the configured editable files.
 
 ## Autopilot
 

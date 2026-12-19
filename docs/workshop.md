@@ -41,13 +41,15 @@ Use `--model` to select a Codex model, or replace `--codex` with `--agent` and a
 - Workshop builds a commit through a temporary Git index and checks the actual diff paths and whitespace. It creates a fresh `workshop/job-…` branch only if the base is unchanged. The checkout, real index and target branch stay in place.
 - On success the board records the base, branch, candidate commit, changed paths and optional PR number. Elves can offer the exact candidate to a reviewer. Review is still pending. Run [Check It Twice](check-it-twice.md) to test the candidate.
 
+For Codex, an existing-file snapshot of at least 4 KiB uses up to 64 literal replacements. Each edit names a planned path, an exact old substring and the new text. The controller resolves every match against the original snapshot before applying any edits. Missing, ambiguous or overlapping matches stop the attempt. Checks and reviewers still see complete snapshots. Smaller requests, new files and custom adapters retain the full replacement format. The [Django experiment](../evals/framework/README.md) measured both protocols.
+
 This version handles up to 32 regular UTF-8 files. The input snapshot and complete proposed snapshot each have a 256 KiB limit, including unchanged planned files. Oversized candidates stop before checks, branch creation or publication. Creation is allowed at planned paths. Deletion, binary edits, links, submodules, mode changes and selected sensitive paths including Git metadata, GitHub configuration and environment files are unsupported.
 
 ## Agent and check contracts
 
 Each executable receives one JSON object on stdin in a temporary directory. Exit zero and print exactly one JSON object on stdout. A nonzero exit stops the task. The [demo adapters](../runtime/workshop_demo.py) are runnable examples.
 
-The agent receives `instructions`, `title`, `answers`, `plan` and `before`. The latter maps paths to full text or null for a new file. Return full replacements for changed files and any observed [effects](task-board.md#owner-policy).
+The agent receives `instructions`, `title`, `answers`, `plan` and `before`. The latter maps paths to full text or null for a new file. Custom adapters return full replacements for changed files and any observed [effects](task-board.md#owner-policy).
 
 ```json
 {"edits":[{"path":"docs/help.md","content":"# Help\n"}],"effects":[]}

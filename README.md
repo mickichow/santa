@@ -72,6 +72,8 @@ The two skills above work with GitHub issues. The local runtime below takes wish
 
 From a trusted Santa checkout, run `python3 -m runtime sleigh-ride "$project"` with the path to your existing checkout. See the [walkthrough](docs/sleigh-ride.md) for a one-time approval, background monitoring, checks and stopping safely.
 
+For a change spanning source and regression tests, [approve an exact file set](docs/sleigh-ride.md#code-and-its-tests-together) for local work. The [Django pilot](evals/framework/README.md) tested existing project code with real models and upstream tests.
+
 For a small HTML interaction, [set up a Chromium journey](docs/journeys.md) to test the exact action and a negative case. Sleigh Ride also offers read-only project references, one bounded correction and a second assessment for selected risks.
 
 Append a line to the private **WISHLIST.md** and follow **STATUS.md**. Santa supplies the ID.

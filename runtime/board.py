@@ -135,7 +135,14 @@ def issue_grant(state, op, data, now):
         require(identifier(data["kind"]) in LOW | MEDIUM, "No standing grant for a high-risk kind")
         if data["kind"] in MEDIUM:
             require(actions == ["work"], "Medium risk allows standing work only")
-        g.update(kind=data["kind"], scope=path(data["scope"]), actions=actions,
+        scope = data["scope"]
+        if isinstance(scope, list):
+            require(actions == ["work"] and 2 <= len(scope) <= 32, "File sets allow local work only")
+            scope = sorted(unique(scope, path))
+            require(len({name.casefold() for name in scope}) == len(scope), "Use distinct file paths")
+        else:
+            scope = path(scope)
+        g.update(kind=data["kind"], scope=scope, actions=actions,
                  requester=identifier(data["requester"]))
     state["grants"][key] = g
     return g
@@ -197,6 +204,8 @@ def transition(state, item, op, data, now, member=None):
         require(status == "working" and member and not item.get("publication"),
                 "Expected active unpublished work")
         require(not decision(state, item, now)["blockers"], "Work is blocked")
+        require(not isinstance(state["grants"][item["work_grant"]].get("scope"), list),
+                "A file set is local only")
         require(path(data["branch"]).startswith("workshop/"), "Invalid source branch")
         item["publication"] = dict(project=state["project"], branch=data["branch"],
                                    base=commit_id(data["base"]), candidate=commit_id(data["candidate"]),
@@ -225,6 +234,10 @@ def transition(state, item, op, data, now, member=None):
             item["discovered"] = sorted(set(item["discovered"]) | found | ({"unknown"} if extra else set()))
             item.update(status="new", reason="Scope or risk changed. Replan before continuing")
         else:
+            if isinstance(authority.get("scope"), list):
+                source = data.get("source", {})
+                require(sorted(changed) == authority["scope"] and isinstance(source, dict) and "pr" not in source,
+                        "Submit the complete local file set")
             if "source" in data:
                 source = data["source"]
                 require(isinstance(source, dict) and set(source) in

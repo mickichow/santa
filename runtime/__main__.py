@@ -35,6 +35,7 @@ def main():
     ride.add_argument("--agents", nargs=3, metavar=("PLANNER", "AUTHOR", "REVIEWER"))
     for name in ("codex", "model", "check", "probe", "driver", "live-probe"):
         ride.add_argument("--" + name)
+    ride.add_argument("--work-set", action="store_true", help="Grant local work only on the exact file set together")
     ride.add_argument("--allow-work", nargs=2, metavar=("KIND", "HOURS"), action="append", default=[],
                       help="Allow local work for this kind and duration. Repeat for more kinds")
     ride.add_argument("--watch", action="store_true", help="Start a bounded background runner on first setup")

@@ -30,3 +30,4 @@ jobs:
       - run: python3 evals/phase1/report.py
       - run: node --check runtime/journey.cjs
       - run: python3 -m evals.pilot.report
+      - run: python3 -m evals.framework.report

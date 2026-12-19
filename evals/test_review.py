@@ -14,6 +14,7 @@ from runtime.evidence import CRITERIA, assess
 from runtime.review import review
 from runtime.review_demo import PAGE, PROBE, REVIEWER, setup
 from runtime.rules import Invalid
+from runtime.wishlist import describe
 from runtime.workshop_demo import executable
 
 
@@ -41,6 +42,34 @@ class ReviewTest(unittest.TestCase):
                                str(self.args["board"]), str(key), str(self.args["repo"]),
                                "--project", "demo/atlas", "--agent", self.args["program"],
                                "--probe", self.args["probe"]], capture_output=True, timeout=20)
+
+    def test_codex_finding_is_bounded_and_never_grants_a_verdict(self):
+        self.fixture(broken=True)
+        run = agent.run
+
+        def session(program, payload, *args, **kwargs):
+            if kwargs.get("codex"):
+                if payload["op"] == "select":
+                    return dict(extra=[])
+                self.assertIn("finding", kwargs["schema"]["properties"])
+                return dict(outcome="verified", preserve="failed", proof="verified",
+                            finding="Link changed.\n" + "Recheck the target. " * 20)
+            return run(program, payload, *args, **kwargs)
+
+        with patch("runtime.review.agent.run", session):
+            result = review(**self.args, codex=True)
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(len(result["report"]["finding"]), 240)
+        self.assertNotIn("\n", result["report"]["finding"])
+        self.assertEqual(result["report"], self.task()["review_report"])
+
+    def test_status_points_to_private_finding_without_repeating_it(self):
+        for held, field in ((False, "finding"), (True, "specialist_finding")):
+            report = {"cases": [{"status": "verified"}], field: "Private model output"}
+            line = describe(dict(status="review" if held else "failed",
+                                 review_hold=held, review_report=report))
+            self.assertIn("private review report", line)
+            self.assertNotIn(report[field], line)
 
     def test_cli_fresh_review_of_exact_commit_preserves_checkout(self):
         self.fixture()

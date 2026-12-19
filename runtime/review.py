@@ -157,27 +157,41 @@ def review(board, token, repo, *, project, program, probe, codex=False, model=No
         readings = [dict(id=c["id"], criterion=c["criterion"], observation=c["observation"],
                          source="direct" if c["status"] in ("verified", "failed") else c["status"])
                     for c in report["cases"]]
-        reply = session(dict(op="assess", instructions=JUDGE, issue=issue, **snapshot,
-                             cases=readings),
-                        {k: dict(type="string", enum=list(STATUSES)) for k in CRITERIA})
-        assess(dict(cases=report["cases"], assessment=reply))
+
+        def judge(risks=None):
+            data = dict(op="assess", instructions=JUDGE, issue=issue, **snapshot, cases=readings)
+            if risks:
+                data.update(risks=risks)
+                data["instructions"] += (" Examine the named risks independently. "
+                                         "Flag missing risk-specific proof as not_checked.")
+            fields = {k: dict(type="string", enum=list(STATUSES)) for k in CRITERIA}
+            if codex:
+                fields["finding"] = dict(type="string")
+                data["instructions"] += (
+                    " In finding, give a short factual summary for any unverified criterion. Name the expected "
+                    "behavior, observed mismatch or gap and what to recheck. No code, secrets or commands. "
+                    "Use at most 240 characters. Leave empty when all criteria are verified."
+                )
+            reply = session(data, fields)
+            finding = reply.pop("finding", None) if codex else None
+            assess(dict(cases=report["cases"], assessment=reply))
+            if isinstance(finding, str) and finding.strip() and any(v != "verified" for v in reply.values()):
+                key = "specialist_finding" if risks else "finding"
+                report[key] = " ".join(finding.split())[:240]
+            return reply
+
+        reply = judge()
         matched = sorted(set(specialists or []) & set(risk(task)[1]))
         if matched:
             # Fresh process sees the evidence, never the first decision.
-            specialist = session(dict(op="assess", instructions=JUDGE + " Examine the named risks independently. "
-                                 "Flag missing risk-specific proof as not_checked.", risks=matched, issue=issue,
-                                 **snapshot, cases=readings),
-                                 {k: dict(type="string", enum=list(STATUSES)) for k in CRITERIA})
-            assess(dict(cases=report["cases"], assessment=specialist))
-            report["specialist"] = dict(risks=matched, assessment=specialist)
+            report["specialist"] = dict(risks=matched, assessment=judge(matched))
         report["assessment"] = reply
         stage = "revision"
         pin(source, task)
     except (ValueError, KeyError, TypeError, RecursionError, OSError):
         if stage != "assessment":
-            report["cases"] = [dict(id=stage, criterion="proof", status="not_checked",
-                                    observation="Unable to complete " + stage)]
-            report["assessment"] = missing
+            gap = dict(id=stage, criterion="proof", status="not_checked", observation="Unable to complete " + stage)
+            report = dict(cases=[gap], assessment=missing)
     try:
         live()
         checked = call("finish_review", **identity, report=report)

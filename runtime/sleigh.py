@@ -244,6 +244,10 @@ def plan(args):
         issues.append("Use a probe separate from the reviewer")
     record = dict(original=str(repo), revision=source.base, profile=cfg, programs=hashes,
                   work_hours=grants, watch=bool(args.watch or policy))
+    if args.work_set:
+        require(grants and args.check and args.file and len(files) >= 2 and not (
+            args.autopilot or args.driver or args.live_probe), "Use --work-set with local checks, --allow-work and multiple files")
+        record["work_set"] = sorted(files)
     if args.repair_once:
         record["repair_once"] = True
     if policy:
@@ -297,7 +301,8 @@ def setup(args):
             until = datetime.now(timezone.utc) + timedelta(hours=hours)
             owner = (root / "owner.key").read_text().strip()
             actions = autopilot.ACTIONS if policy and kind in policy["release"] else ["work"]
-            for index, name in enumerate(cfg["files"]):
+            scopes = [record["work_set"]] if "work_set" in record else cfg["files"]
+            for index, name in enumerate(scopes):
                 board.apply(root, owner, dict(op="grant", id=kind + "-" + str(index), project=cfg["project"],
                             requester=cfg["requester"], kind=kind, scope=name, actions=actions,
                             until=until.strftime("%Y-%m-%dT%H:%M:%SZ")))
