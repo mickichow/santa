@@ -10,7 +10,7 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
-from . import agent, autopilot, board, flow, wishlist
+from . import agent, app_host, autopilot, board, flow, wishlist
 from .candidate import Candidate
 from .rules import LOW, MEDIUM, SENSITIVE, Invalid, identifier, path, require, risk, unique
 
@@ -64,6 +64,7 @@ def inventory(source):
     def some(pattern):
         return [s for s in paths if re.search(pattern, s, re.I)][:10]
     return dict(skipped_names=len(names) - len(paths), stack=sorted({v for k, v in MARKERS.items() if k in paths}),
+                app_entries=sorted(set(paths) & set(app_host.ENTRIES)),
                 rules=some(r"(^|/)(AGENTS|CLAUDE|CONTRIBUTING|GLOSSARY|DECISIONS)[.]md$"),
                 tests=some(r"(^|/)(tests?/|test_|pytest|playwright[.]config|vitest[.]config)|[.](test|spec)[.]"),
                 delivery=some(r"^([.]github/workflows/|Dockerfile|vercel[.]json|netlify[.]toml|fly[.]toml)"),
@@ -80,7 +81,7 @@ def within(location, root):
 
 def program_hashes(config, repo, *, proposed=None):
     result = {}
-    for key in ("codex", "planner", "author", "reviewer", "check", "probe", "driver", "live_probe", "rehearse"):
+    for key in ("codex", "planner", "author", "reviewer", "check", "probe", "driver", "live_probe", "rehearse", "docker"):
         if proposed and key in proposed:
             result[key] = sha256(proposed[key]).hexdigest()
             continue
@@ -109,7 +110,17 @@ def plan(args):
     require(not within(home, repo) and not within(repo, home),
             "Use a dedicated home outside the original checkout")
     found = inventory(source)
-    autopilot.discover(args, source, found)
+    if not args.app_image:
+        require(not (args.app_entry or args.app_routes or args.app_include or args.app_host),
+                "Application options require --app-image")
+        autopilot.discover(args, source, found)
+    else:
+        require(args.autopilot and not (args.kit or args.site or args.check or args.probe
+                or args.driver or args.live_probe), "Use --app-image with Autopilot and no other adapters")
+        if not args.app_entry and len(found["app_entries"]) == 1:
+            args.app_entry = found["app_entries"][0]
+        require(args.app_entry in found["app_entries"], "Select one detected application with --app-entry")
+        args.file = args.file or [args.app_entry]
     require(args.autopilot or not (args.site or args.resume_on_login or args.kit or args.release_kind),
             "Site, host kit and login resume require --autopilot HOURS")
     if args.kit:
@@ -141,7 +152,11 @@ def plan(args):
             cfg["codex"] = binary
         if args.model:
             cfg["model"] = args.model
-    if args.kit:
+    if args.app_image:
+        cfg["rules"] = ("Only change the approved application files. The primary HTTP GET must demonstrate "
+                        "the outcome. Preserve the control response. Paths in order: "
+                        + " ".join(args.app_routes or ["/", "/health"]))
+    elif args.kit:
         cfg.update({k: v for k, v in autopilot.kit_paths(args.kit).items() if k != "rehearse"})
     elif args.check or args.probe:
         require(args.check and args.probe, "Supply both --check and --probe")
@@ -166,12 +181,14 @@ def plan(args):
     for kind, hours in args.allow_work:
         require(kind in LOW | MEDIUM and kind not in grants, "Choose a distinct low or medium risk kind")
         require(hours.isascii() and hours.isdigit() and 1 <= int(hours) <= 8760, "Choose 1 to 8760 hours")
-        require(kind == "copy" or args.check or args.kit, "Supply project checks for this work kind")
+        require(kind == "copy" or args.check or args.kit or args.app_image, "Supply project checks for this work kind")
         grants[kind] = int(hours)
     policy = None
     programs = cfg.copy()
     if args.autopilot and not issues:
-        policy = autopilot.configure(args, cfg, home, source, snapshot, grants)
+        policy = autopilot.configure(args, cfg, home, source, snapshot, grants, found)
+        if args.app_image:
+            programs["docker"] = policy["app"]["docker"]
         if args.kit:
             programs["rehearse"] = policy["rehearsal"]
             policy["tests"] = found["tests"]
@@ -180,9 +197,9 @@ def plan(args):
     if flagged and grants:
         issues.append("Remove standing work and Autopilot for sensitive paths")
     hashes = program_hashes(programs, repo, proposed=autopilot.scripts(policy))
-    if cfg.get("codex") and os.path.samefile(cfg["codex"], cfg["probe"]):
+    if not args.app_image and cfg.get("codex") and os.path.samefile(cfg["codex"], cfg["probe"]):
         issues.append("Use a probe separate from Codex")
-    if args.agents and os.path.samefile(cfg["reviewer"], cfg["probe"]):
+    if not args.app_image and args.agents and os.path.samefile(cfg["reviewer"], cfg["probe"]):
         issues.append("Use a probe separate from the reviewer")
     record = dict(original=str(repo), revision=source.base, profile=cfg, programs=hashes,
                   work_hours=grants, watch=bool(args.watch or policy))

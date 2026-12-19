@@ -22,7 +22,7 @@ BRIEF = (
 
 
 def work(board, token, repo, *, program, check, project, codex=False, model=None,
-         timeout=300, attempts=3, draft_pr=None):
+         timeout=300, attempts=3, draft_pr=None, include_issue=False):
     require(os.name == "posix", "Workshop needs POSIX process groups")
     require(1 <= timeout <= 3600 and 1 <= attempts <= 20, "Invalid run limits")
     require(not model or codex, "A model requires the Codex adapter")
@@ -88,7 +88,7 @@ def work(board, token, repo, *, program, check, project, codex=False, model=None
             return hold(f"Combined candidate exceeds {LIMIT // 1024} KiB. Split the task.")
         stage = "check"
         request = dict(before=before, after=after, plan=plan, base=source.base)
-        if os.path.samefile(check, Path(__file__).with_name("copy_proof.py")):
+        if include_issue or os.path.samefile(check, Path(__file__).with_name("copy_proof.py")):
             request["issue"] = dict(title=task["title"], answers=task["answers"])
         observation = agent.run(check, request, deadline, live)
         require(set(observation) == {"effects"}, "Invalid check report")

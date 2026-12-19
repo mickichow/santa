@@ -8,12 +8,16 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 7
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
       - run: python3 evals/sync.py --check
       - run: python3 evals/run.py --check
-      - run: python3 -m unittest discover -s evals
+      - name: Assemble offline application test image
+        run: |
+          image="$(bash evals/app_image.sh)"
+          echo "SANTA_TEST_IMAGE=$image" >> "$GITHUB_ENV"
+      - run: python3 -m unittest discover -v -s evals
       - run: python3 evals/phase1/report.py

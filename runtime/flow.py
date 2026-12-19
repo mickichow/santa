@@ -72,12 +72,15 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
     home = Path(filename).resolve().parent
     markdown = cfg.get("markdown", False)
     policy = None
+    application = False
     if markdown or (home / "sleigh.json").exists():
         from .elf import managed, snapshot as board_snapshot
         require(markdown and Path(filename).resolve() == home / "runner.json", "Use the managed runner")
         managed(home)
+        installed = json.loads((home / "sleigh.json").read_text()).get("autopilot")
+        application = bool(installed and "app" in installed)
         if delivery:
-            policy = json.loads((home / "sleigh.json").read_text()).get("autopilot")
+            policy = installed
     target = {k: cfg[k] for k in ("project", "branch", "environment")}
     require(1 <= steps <= 1000 and (interval is None or interval > 0), "Invalid run limits")
     require(draft_pr is None or (execute and draft_pr == cfg["project"]), "Wrong draft PR target")
@@ -169,7 +172,8 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
             if role == "reviewer":
                 result = review(*args, **common, **settings("reviewer"), probe=cfg["probe"])
             elif role == "workshop":
-                result = work(*args, **common, **settings("author"), check=cfg["check"], draft_pr=draft_pr)
+                result = work(*args, **common, **settings("author"), check=cfg["check"], draft_pr=draft_pr,
+                              include_issue=application)
             elif (markdown and os.path.samefile(cfg["check"], copy_proof.__file__)
                   and not copy_proof.requested(tasks[offer["id"]])):
                 result = call("santa", "ask", id=offer["id"], version=offer["version"], ticket=offer["ticket"],
