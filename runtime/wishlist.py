@@ -78,6 +78,9 @@ def describe(task):
     if state == "rolled_back":
         detail = task.get("failed_live_check") or task.get("rollback_evidence", "Owner confirmed recovery.")
         return "Restored the previous release. " + detail
+    if state in ("ready", "working") and task.get("repair") and not task["decision"]["blockers"]:
+        ids = ", ".join(row["id"] for row in task["repair"]["findings"])
+        return "One repair " + ("scheduled" if state == "ready" else "in progress") + ". Recheck " + ids
     if state == "working" and task.get("publication"):
         record = task["publication"]
         return (f'Reconcile publication on {record["project"]} before retry. Branch {record["branch"]}, '

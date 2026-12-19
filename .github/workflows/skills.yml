@@ -28,3 +28,5 @@ jobs:
           python3 -m unittest -v evals.test_infrastructure.LambdaTest
       - run: bash evals/database_ci.sh
       - run: python3 evals/phase1/report.py
+      - run: node --check runtime/journey.cjs
+      - run: python3 -m evals.pilot.report

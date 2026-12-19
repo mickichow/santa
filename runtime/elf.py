@@ -79,6 +79,22 @@ def managed(home):
     return cfg, copy
 
 
+def recurring(tasks):
+    """Count distinct wishes only. Never feed untrusted observations back as policy."""
+    issues = {}
+    for task in tasks:
+        report = task.get("review_report", {})
+        failures = task.get("repair", {}).get("findings", []) + report.get("cases", [])
+        for case in failures:
+            if case["status"] in ("failed", "not_checked"):
+                key = (case["id"], case["criterion"], case["status"])
+                issues.setdefault(key, set()).add(task["id"])
+    return [dict(check=name, criterion=criterion, status=status, wishes=len(ids),
+                 suggestion="Clarify the expected result or add one targeted regression check"
+                 if status == "failed" else "Check the probe and available evidence")
+            for (name, criterion, status), ids in sorted(issues.items()) if len(ids) > 1]
+
+
 def diagnose(home, repair=False, live=False, installing=False):
     private(home)
     home = home.resolve()
@@ -187,7 +203,7 @@ def diagnose(home, repair=False, live=False, installing=False):
     return dict(status="blocked" if issues else "ready", issues=issues, repaired=repaired, migration=migration,
                 project=cfg["project"], branch=cfg["branch"], revision=copy.base, running=busy,
                 wishlist=str(cfg["wishlist"]), report=str(home / "STATUS.md"), pending=len(pending),
-                tasks=statuses, active_grants=active, merge_risk=merges,
+                tasks=statuses, active_grants=active, merge_risk=merges, recurring=recurring(tasks),
                 attention={t["id"]: wishlist.describe(t) for t in tasks if t["decision"]["blockers"]
                            or t["status"] in ("failed", "needs_answer", "rolled_back") or t.get("review_hold")},
                 delivery="configured" if "driver" in cfg else "disabled", autopilot=details or None,

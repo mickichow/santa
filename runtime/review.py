@@ -9,7 +9,7 @@ from . import agent
 from .board import apply
 from .candidate import Candidate
 from .evidence import CRITERIA, STATUSES, assess
-from .rules import Invalid, identifier, require, text, unique
+from .rules import Invalid, identifier, require, risk, text, unique
 
 
 PLAN = (
@@ -24,7 +24,9 @@ JUDGE = (
     "Do not use tools. Return a status per criterion. Use verified only for direct complete "
     "proof, failed for observed contradictions, supplied for secondhand claims and not_checked "
     "for gaps. CI success alone proves no behavior. A screenshot cannot prove persistence. "
-    "Assess the candidate, not deployment."
+    "Read action and result together across all check IDs. Compare the full diff with the original wish, "
+    "including any exclusion missed by the plan or tests. A changed response alone cannot establish intent. "
+    "Use snapshots for literal unchanged content and require direct observations for behavior."
 )
 
 
@@ -95,7 +97,7 @@ def observations(response, request, tests):
     return cases
 
 
-def review(board, token, repo, *, project, program, probe, codex=False, model=None, timeout=180):
+def review(board, token, repo, *, project, program, probe, codex=False, model=None, timeout=180, rules=None, specialists=None):
     require(os.name == "posix" and 1 <= timeout <= 3600, "Use a bounded POSIX review")
     require(not model or codex, "A model requires Codex")
     program, probe = agent.executable(program), agent.executable(probe)
@@ -127,6 +129,8 @@ def review(board, token, repo, *, project, program, probe, codex=False, model=No
 
     issue = dict(title=task["title"], answers=task["answers"],
                  **{k: task["plan"][k] for k in CRITERIA})
+    if rules:
+        issue["project_rules"] = rules
     missing = dict.fromkeys(CRITERIA, "not_checked")
     report = dict(assessment=missing)
     stage = "revision"
@@ -157,6 +161,15 @@ def review(board, token, repo, *, project, program, probe, codex=False, model=No
                              cases=readings),
                         {k: dict(type="string", enum=list(STATUSES)) for k in CRITERIA})
         assess(dict(cases=report["cases"], assessment=reply))
+        matched = sorted(set(specialists or []) & set(risk(task)[1]))
+        if matched:
+            # Fresh process sees the evidence, never the first decision.
+            specialist = session(dict(op="assess", instructions=JUDGE + " Examine the named risks independently. "
+                                 "Flag missing risk-specific proof as not_checked.", risks=matched, issue=issue,
+                                 **snapshot, cases=readings),
+                                 {k: dict(type="string", enum=list(STATUSES)) for k in CRITERIA})
+            assess(dict(cases=report["cases"], assessment=specialist))
+            report["specialist"] = dict(risks=matched, assessment=specialist)
         report["assessment"] = reply
         stage = "revision"
         pin(source, task)

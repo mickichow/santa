@@ -74,7 +74,7 @@ def adapter(directory, role, local=False):
 
 
 @contextmanager
-def sandbox(fault=False, *, empty=False):
+def sandbox(fault=False, *, empty=False, repair_once=False):
     from .review import review
     from .review_demo import PAGE, setup
     from .workshop_demo import executable, prepare
@@ -82,7 +82,7 @@ def sandbox(fault=False, *, empty=False):
     with TemporaryDirectory() as tmp:
         folder = Path(tmp).resolve()
         if empty:
-            options, git, send = prepare(folder, fixture=dict(path="index.html", content=PAGE), empty=True)
+            options, git, send = prepare(folder, fixture=dict(path="index.html", content=PAGE), empty=True, repair_once=repair_once)
             git("checkout", "-q", "--detach")
             base = git("rev-parse", "main")
         else:

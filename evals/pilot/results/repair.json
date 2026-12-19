@@ -1,0 +1,1 @@
+{"model": "gpt-6.3-astra", "first": "ready", "criteria": {"outcome": "failed", "preserve": "failed", "proof": "verified"}, "second": "verified", "new_criteria": {"outcome": "verified", "preserve": "verified", "proof": "verified"}, "exact": true, "calls": 5, "tokens": {"input_tokens": 48571, "cached_input_tokens": 0, "output_tokens": 146}}

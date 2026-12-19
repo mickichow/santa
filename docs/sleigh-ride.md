@@ -32,6 +32,8 @@ Open the returned `WISHLIST.md`. Add one bullet per line and save atomically.
 - Replace "Hlep" with "Help"
 ```
 
+For form controls and other native HTML interactions, see [browser proof and bounded repairs](journeys.md). It also explains optional read-only references, risk-specific review and how to find repeated failures.
+
 The built-in probe supports a single exact replacement in one committed Markdown, plain text or supported HTML document. The original phrase must occur once. Santa asks for the literal edit when a wish is unclear. Workshop checks the replacement before creating a branch. The independent probe rereads the commit and compares all other characters. For HTML it also checks text boundaries, link targets, duplicate IDs and fragment destinations. Use application probes for rendered behavior, scripts and forms. Danish wording such as `Ret "Hlep" til "Help"` also works.
 
 Santa derives a stable ID from the trimmed bullet text. Keep imported bullets unchanged. Reordering is safe. For repeated identical requests or a priority, use the [explicit ID form](wish-list.md#daily-use). Read `STATUS.md` for results and the exact reply prefix for questions. Paste the reply as a new standalone line, without a bullet. Keep both files private. A trusted single requester controls this list.

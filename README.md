@@ -57,7 +57,11 @@ A copyable draft and permission to post are separate. Missing or truncated cover
 
 Approve the exact preview and destination after review. A comment requires its own approval for the specific issue and text. [The publication guard](skills/santa/references/publish.md) applies across tools. For drafting, use read-only host permissions. For posting, require host confirmation for writes on **every** enabled route, including CLI, API and MCP. A shell hook alone cannot enforce this. Keep sensitive evidence private.
 
-## Start on an existing project
+## Optional local automation
+
+The two skills above work with GitHub issues. The local runtime below takes wishes from a private file. It has its own planner, permissions and tests. Posting an issue does not start it. The [runtime pilot](evals/pilot/README.md) measures delivery and review separately from skill activation.
+
+### Start on an existing project
 
 **Sleigh Ride** previews the project and builds a private workspace after approval. **Elf Check** reports what is ready and what needs attention. These two modes use a reviewed copy of the Santa runtime outside the project. The installed skill alone can still draft and review issues.
 
@@ -67,6 +71,8 @@ Approve the exact preview and destination after review. A comment requires its o
 | Inspect the workspace | `/santa elf-check` | `$santa elf-check` |
 
 From a trusted Santa checkout, run `python3 -m runtime sleigh-ride "$project"` with the path to your existing checkout. See the [walkthrough](docs/sleigh-ride.md) for a one-time approval, background monitoring, checks and stopping safely.
+
+For a small HTML interaction, [set up a Chromium journey](docs/journeys.md) to test the exact action and a negative case. Sleigh Ride also offers read-only project references, one bounded correction and a second assessment for selected risks.
 
 Append a line to the private **WISHLIST.md** and follow **STATUS.md**. Santa supplies the ID.
 

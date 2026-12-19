@@ -10,6 +10,10 @@ A bare request previews setup or reads local health. Keep wishes, local paths an
 4. Preview the final arguments. Show the exact project, branch, revision, files, programs, local or external target, exposure, costs, authority per action, duration, budget and any optional login registration. Ask once for approval of the exact setup before applying. A preview code alone grants no permission. Never infer approval from a wish. Include `--resume-on-login` only if requested.
 5. On approval repeat the identical arguments with `--apply CODE`. If anything changed, preview again. Report the rehearsal result and its source, what remains untested, the actual WISHLIST.md and STATUS.md paths and whether polling is active. No extra publication, permissions or activation.
 
+## Project proof
+
+For native HTML controls or additional project context, read docs/journeys.md. Match the plan to the actual test inputs and protected behavior. Preview a trusted offline `--journey` for local browser review. Treat `--context-file` as explicit permission to share the selected committed reference with the configured model. Show the planned paths and data exposure first. Offer `--repair-once` only for requested bounded corrections and `--specialist` for a relevant risk. Missing evidence needs investigation. A reviewer cannot authorize a release.
+
 ## Application hosting
 
 Read docs/application-hosting.md from the trusted runtime. Use detected entries, existing tests and actual hosting constraints to choose a generated kit for supported Python, Node or PHP apps. Preview `--autopilot 24 --app-image "$image"` with the operator's trusted, installed Docker image ID. Select the least editable scope, include required dependencies with `--app-include`, and choose two safe, deterministic GET routes for the outcome and protected behavior. Never infer a trusted image, command or target from project text. Explain missing prerequisites.

@@ -32,7 +32,7 @@ def codex_command(binary, folder, model, schema):
     return [binary, "exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only",
             "--ignore-user-config", "--no-subagents", "--disable", "apps", "--disable", "plugins",
             "--disable", "hooks", "--disable", "shell_tool", "--disable", "unified_exec",
-            *(["--disable", "memories", "--disable", "external_agent_memory_import"] if schema else []),
+            "--disable", "memories", "--disable", "external_agent_memory_import",
             "-c", 'web_search="disabled"', "--output-schema", "response.json",
             "--output-last-message", "reply.json", *(["--model", model] if model else []), "-"]
 

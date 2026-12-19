@@ -37,7 +37,7 @@ def executable(folder, name, source):
     return str(path)
 
 
-def prepare(folder, *, fixture=None, empty=False):
+def prepare(folder, *, fixture=None, empty=False, repair_once=False):
     repo, board = folder / "checkout", folder / "board"
     repo.mkdir()
     project = "demo/atlas"
@@ -63,7 +63,7 @@ def prepare(folder, *, fixture=None, empty=False):
     git("add", path)
     git("-c", "user.name=Demo", "-c", "user.email=demo", "-c", "commit.gpgSign=false",
         "commit", "-qm", "Start")
-    init(board, project, environment="sandbox")
+    init(board, project, environment="sandbox", repair_once=repair_once)
     if empty:
         from .flow import setup_team
         setup_team(board)
