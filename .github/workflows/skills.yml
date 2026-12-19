@@ -18,6 +18,9 @@ jobs:
       - name: Assemble offline application test image
         run: |
           image="$(bash evals/app_image.sh)"
+          docker run --rm --pull=never --network=none --read-only --user=65534:65534 "$image" php -r 'echo gmdate("Y"), PHP_EOL;'
           echo "SANTA_TEST_IMAGE=$image" >> "$GITHUB_ENV"
+      - name: Check application runtimes before running the full suite
+        run: python3 -m unittest -v evals.test_apps.AppTest.test_language_runners
       - run: python3 -m unittest discover -v -s evals
       - run: python3 evals/phase1/report.py
