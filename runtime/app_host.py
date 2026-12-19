@@ -19,6 +19,9 @@ from .candidate import Candidate
 from .rules import Invalid, path, require, unique
 
 
+ROLES = ("check", "probe", "driver", "live_probe", "rehearse")
+
+
 def verified_rows(app, source, revision):
     rows = measure(app, source.read(app["bundle"], {}, revision=revision), revision)
     if revision != app["initial"] and not app.get("trial"):
@@ -26,9 +29,6 @@ def verified_rows(app, source, revision):
         require(not proof.is_symlink() and proof.read_text().strip() == digest(rows),
                 "Application behavior differs from independent review")
     return rows
-
-
-ROLES = ("check", "probe", "driver", "live_probe", "rehearse")
 
 
 def configure(args, cfg, home, source, found):

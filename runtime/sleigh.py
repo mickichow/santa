@@ -110,6 +110,10 @@ def plan(args):
     require(not within(home, repo) and not within(repo, home),
             "Use a dedicated home outside the original checkout")
     found = inventory(source)
+    if found["app_entries"]:
+        found["application_setup"] = ("Preview generated tests and private staging with "
+                                      "--autopilot 24 --app-image ID. Select a trusted local image and "
+                                      "two safe GET routes with --app-routes OUTCOME CONTROL.")
     if not args.app_image:
         require(not (args.app_entry or args.app_routes or args.app_include or args.app_host),
                 "Application options require --app-image")
@@ -137,7 +141,7 @@ def plan(args):
                requester=identifier(args.requester), files=files, markdown=True)
     issues = []
     if not files:
-        issues.append("Choose an existing text file with --file and suitable checks")
+        issues.append(found.get("application_setup", "Choose an existing text file with --file and suitable checks"))
     else:
         snapshot = source.read(unique(files, path), {})
         require(all(v is not None for v in snapshot.values()), "Select existing committed files")
@@ -162,9 +166,9 @@ def plan(args):
         require(args.check and args.probe, "Supply both --check and --probe")
         cfg.update(check=args.check, probe=args.probe)
     else:
-        if len(files) != 1 or not files[0].lower().endswith((".txt", ".md", ".html")):
-            issues.append("Supply --check and --probe outside the project for this scope")
-        elif files[0].lower().endswith(".html"):
+        if files and (len(files) != 1 or not files[0].lower().endswith((".txt", ".md", ".html"))):
+            issues.append(found.get("application_setup", "Supply --check and --probe outside the project for this scope"))
+        elif files and files[0].lower().endswith(".html"):
             from .copy_proof import Page
             try:
                 page = Page(snapshot[files[0]])

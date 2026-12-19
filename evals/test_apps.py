@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from evals.test_sleigh import SleighFixture, WISH
 from runtime import app_checks, elf
+from runtime.sleigh import inspect
 from runtime.rudolph_demo import LOOPBACK
 from runtime.workshop_demo import executable
 
@@ -229,6 +230,16 @@ class AppTest(SleighFixture):
         self.cli(*self.options, error=True)
         self.assertFalse(self.home.exists() or self.requests)
 
+    def test_discovery_offers_generated_kit_without_a_readme(self):
+        (self.source / "README.md").unlink()
+        (self.source / "label.txt").unlink()
+        self.files.pop("label.txt")
+        self.commit()
+        info = self.cli(*self.options[:self.options.index("--autopilot")], error=True)
+        self.assertIn("--app-image", info["blockers"][0])
+        self.assertEqual(info["findings"]["app_entries"], ["app.py"])
+        self.assertFalse(self.home.exists())
+
     def test_language_runners(self):
         if not os.environ.get("SANTA_TEST_IMAGE"):
             self.skipTest("Real container matrix runs in CI")
@@ -239,3 +250,18 @@ class AppTest(SleighFixture):
             with self.subTest(entry=entry):
                 app = dict(entry=entry, tests=[test], image=self.image, docker=docker, routes=["/", "/health"])
                 self.assertEqual(app_checks.measure(app, {entry: content, test: suite}, self.base), ["Hlep", "ready"])
+
+    def test_application_copy_cannot_change_code_or_control(self):
+        source = inspect(self.source, "main")
+        app = dict(files=["label.txt", "app.py"], bundle=["label.txt", "app.py"])
+        before = source.read(app["bundle"], {})
+        data = dict(base=self.base, before=before, after=before | {"label.txt": "Help"},
+                    plan=dict(kind="copy"), issue=dict(title=WISH[2:]))
+        data["after"]["app.py"] += "# extra edit"
+        with patch("runtime.app_checks.measure") as measure:
+            self.assertRaises(ValueError, app_checks.check, app, data, source, "check")
+            measure.assert_not_called()
+            data["after"]["app.py"] = before["app.py"]
+            for changed in (["Help", "broken"], ["Wrong label", "ready"], ["Hlep", "ready"]):
+                measure.side_effect = [["Hlep", "ready"], changed]
+                self.assertRaises(ValueError, app_checks.check, app, data, source, "check")
