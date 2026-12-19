@@ -11,12 +11,12 @@ KINDS = LOW | MEDIUM | HIGH
 ACTIONS = {"ready": "work", "verified": "merge", "merged": "deploy"}
 ACTIVE = {"working", "review", "verified"}
 SENSITIVE = {
-    "access": r"auth|access|login|password|permissions?|roles?|session|oauth|sso",
-    "payments": r"payments?|billing|checkout|invoices?|stripe|refunds?",
-    "personal_data": r"pii|personal|privacy|accounts?|customers?|users?",
-    "schema": r"db|database|migrations?|schema|sql",
-    "outbound": r"e?mails?|mailer|sms|notifications?|webhooks?",
-    "security": r"secrets?|tokens?|credentials?|security|keys?|env",
+    "access": r"auth|access|login|password|permissions?|roles?|session|oauth|sso|adgang(?:skod(?:e|er|en)|srettigheder)?|rettighed(?:er)?|roller?|logind",
+    "payments": r"payments?|billing|checkout|invoices?|stripe|refunds?|betaling(?:er|en|erne)?|betalingskort|faktura(?:er)?|refusion(?:er)?",
+    "personal_data": r"pii|personal|privacy|accounts?|customers?|users?|bruger(?:e|en|ne)?|persondata|personoplysninger|kund(?:e|er)|kont(?:o|i)",
+    "schema": r"db|database|migrations?|schema|sql|migrationer|databaser|dataskema",
+    "outbound": r"e?mails?|mailer|sms|notifications?|webhooks?|beskeder|notifikationer|udsendelse",
+    "security": r"secrets?|tokens?|credentials?|security|keys?|env|sikkerhed|nøgle(?:r)?|hemmelighed(?:er)?",
     "automation": r"github|gitlab|ci|deploy|infra|polic(y|ies)|runtime|workflows?|scripts?",
 }
 
@@ -64,6 +64,12 @@ def expiry(value, now):
     return int(until.timestamp())
 
 
+def sensitive(value):
+    tokens = re.sub(r"([a-zæøå])([A-ZÆØÅ])", r"\1 \2", value).lower()
+    return {label for label, pattern in SENSITIVE.items()
+            if re.search(r"(?:^|[^a-z])(?:" + pattern + r")(?:[^a-z]|$)", tokens)}
+
+
 def risk(task):
     """Apply a floor to the planner's assessment. Paths alone never prove safety."""
     if not task.get("plan"):
@@ -78,10 +84,7 @@ def risk(task):
         reasons.add("irreversible")
     answers = [a["answer"] for a in task.get("answers", [])]
     for value in plan["files"] + [task["title"], plan["outcome"]] + answers:
-        tokens = re.sub(r"([a-z])([A-Z])", r"\1 \2", value).lower()
-        for label, pattern in SENSITIVE.items():
-            if re.search(r"(?:^|[^a-z])(?:" + pattern + r")(?:[^a-z]|$)", tokens):
-                reasons.add(label)
+        reasons.update(sensitive(value))
     if reasons:
         return "high", sorted(reasons)
     if plan["kind"] in MEDIUM or not plan["isolated"]:

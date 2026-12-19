@@ -1,6 +1,6 @@
 """Derive the review outcome from required observations and a separate assessment."""
 
-from .rules import identifier, require, text
+from .rules import HIGH, identifier, require, text, unique
 
 
 CRITERIA = ("outcome", "preserve", "proof")
@@ -18,11 +18,17 @@ def summarize(statuses):
 
 
 def assess(report):
-    require(isinstance(report, dict) and set(report) == {"cases", "assessment"}, "Invalid report")
+    require(isinstance(report, dict) and set(report) in ({"cases", "assessment"}, {"cases", "assessment", "specialist"}), "Invalid report")
     cases, assessment = report["cases"], report["assessment"]
     require(isinstance(cases, list) and 0 < len(cases) <= 24, "Expected bounded observations")
     require(isinstance(assessment, dict) and set(assessment) == set(CRITERIA)
             and all(value in STATUSES for value in assessment.values()), "Missing assessment")
+    if "specialist" in report:
+        extra = report["specialist"]
+        require(isinstance(extra, dict) and set(extra) == {"risks", "assessment"}
+                and set(unique(extra["risks"], identifier)) <= HIGH, "Invalid specialist scope")
+        second = assess(dict(cases=cases, assessment=extra["assessment"]))
+        assessment = {key: summarize([assessment[key], second[key]]) for key in CRITERIA}
     seen = set()
     grouped = {key: [] for key in CRITERIA}
     for row in cases:

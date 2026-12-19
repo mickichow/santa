@@ -27,7 +27,11 @@ def main():
     ride.add_argument("--environment", default="sandbox")
     ride.add_argument("--requester", default="owner")
     ride.add_argument("--file", action="append", help="Approved committed path. Repeat for more")
-    ride.add_argument("--rules", help="Project constraints for the planner")
+    ride.add_argument("--rules", help="Owner decisions shared by planning, implementation and review")
+    ride.add_argument("--specialist", action="append", help="Request a second assessment for a matching risk")
+    ride.add_argument("--journey", type=Path, help="Trusted local browser kit for one static document")
+    ride.add_argument("--context-file", action="append", help="Read-only committed reference for Workshop")
+    ride.add_argument("--repair-once", action="store_true", help="Allow one bounded repair after a proved regression")
     ride.add_argument("--agents", nargs=3, metavar=("PLANNER", "AUTHOR", "REVIEWER"))
     for name in ("codex", "model", "check", "probe", "driver", "live-probe"):
         ride.add_argument("--" + name)
@@ -67,6 +71,7 @@ def main():
     create.add_argument("project", help="owner/repository")
     create.add_argument("--branch", default="main")
     create.add_argument("--environment", default="production")
+    create.add_argument("--repair-once", action="store_true", help="Allow a single reviewed repair")
     create.add_argument("--team", action="store_true", help="Enroll a dedicated wish list team")
     controller = sub.add_parser("run", help="Drive the full wish list from a trusted profile")
     controller.add_argument("profile", type=Path)
@@ -138,7 +143,7 @@ def main():
             print(json.dumps(result, indent=2, ensure_ascii=False))
             return int(result["status"] == "blocked")
         if args.command == "init":
-            result = init(args.board, args.project, args.branch, args.environment)
+            result = init(args.board, args.project, args.branch, args.environment, repair_once=args.repair_once)
             if args.team:
                 flow.setup_team(args.board)
                 result["team"] = flow.TEAM

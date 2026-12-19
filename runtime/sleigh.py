@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 from . import agent, app_host, autopilot, board, flow, wishlist
 from .candidate import Candidate
-from .rules import LOW, MEDIUM, SENSITIVE, Invalid, identifier, path, require, risk, unique
+from .rules import LOW, MEDIUM, sensitive, Invalid, identifier, path, require, risk, unique
 
 
 PROOF = Path(__file__).with_name("copy_proof.py").resolve()
@@ -70,8 +70,7 @@ def inventory(source):
                 rules=some(r"(^|/)(AGENTS|CLAUDE|CONTRIBUTING|GLOSSARY|DECISIONS)[.]md$"),
                 tests=some(r"(^|/)(tests?/|test_|pytest|playwright[.]config|vitest[.]config)|[.](test|spec)[.]"),
                 delivery=some(r"^([.]github/workflows/|Dockerfile|vercel[.]json|netlify[.]toml|fly[.]toml)"),
-                sensitive=sorted({kind for p in paths for kind, pattern in SENSITIVE.items()
-                                  if re.search(r"(?:^|[^a-z])(?:" + pattern + r")(?:[^a-z]|$)", p.lower())}),
+                sensitive=sorted({kind for p in paths for kind in sensitive(p)}),
                 documents=some(r"^(readme[.]md|[a-z0-9_-]+[.]txt|docs/[a-z0-9_./-]+[.](md|txt))$"))
 
 
@@ -98,6 +97,19 @@ def program_hashes(config, repo, *, proposed=None):
     return result
 
 
+def journey_rules(directory):
+    config = directory / "journey.json"
+    require(not config.is_symlink() and config.stat().st_size <= 8192, "Use a bounded browser journey")
+    spec = json.loads(config.read_text())
+    require(set(spec) == {"file", "steps"} and isinstance(spec["steps"], list)
+            and 1 <= len(spec["steps"]) <= 24, "Check the approved journey")
+    rules = ("Exercise only the requested behavior. Use this available Chromium journey for proof. "
+             "Each row lists criterion, element ID, action, baseline and target. Click and fill are actions. "
+             "Compare unchanged markup in committed snapshots. Do not invent extra checks or drop requirements. "
+             "Ask if the journey cannot demonstrate the wish. " + json.dumps(spec["steps"], ensure_ascii=False))
+    return path(spec["file"]), rules
+
+
 def fingerprint(record):
     return sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()[:20]
 
@@ -111,6 +123,15 @@ def plan(args):
     home = home.resolve()
     require(not within(home, repo) and not within(repo, home),
             "Use a dedicated home outside the original checkout")
+    if args.journey:
+        directory = args.journey.resolve(strict=True)
+        require(not within(directory, repo) and not within(directory, home)
+                and not (args.file or args.check or args.probe or args.autopilot or args.kit or args.app_image
+                         or args.driver or args.live_probe), "Use a separate trusted journey for local review only")
+        name, instructions = journey_rules(directory)
+        args.file = [name]
+        args.rules = (args.rules or "") + " " + instructions
+        args.check, args.probe = (str(directory / role) for role in ("check", "probe"))
     found = inventory(source)
     target_file = Path.home() / ".santa" / "targets" / source.project / (identifier(args.environment) + ".json")
     if args.environment != "sandbox" and target_file.is_file() and not within(target_file.resolve(), repo):
@@ -156,6 +177,11 @@ def plan(args):
     else:
         snapshot = source.read(unique(files, path), {})
         require(all(v is not None for v in snapshot.values()), "Select existing committed files")
+    if args.specialist:
+        cfg["specialists"] = board.effects(args.specialist)
+    if args.context_file:
+        from .workshop import references
+        cfg["context"] = references(source, files, args.context_file)
     if args.agents:
         require(not args.codex and not args.model, "Choose Codex or custom agents")
         cfg.update(zip(("planner", "author", "reviewer"), args.agents))
@@ -218,6 +244,8 @@ def plan(args):
         issues.append("Use a probe separate from the reviewer")
     record = dict(original=str(repo), revision=source.base, profile=cfg, programs=hashes,
                   work_hours=grants, watch=bool(args.watch or policy))
+    if args.repair_once:
+        record["repair_once"] = True
     if policy:
         record["autopilot"] = policy
     return home, record, dict(status="blocked" if issues else "preview", home=str(home),
@@ -263,7 +291,7 @@ def setup(args):
             (home / "rehearsal.json").write_text(json.dumps(report, indent=2) + "\n")
             (home / "remaining").write_text(str(policy["steps"]))
         root = Path(cfg["board"])
-        board.init(root, cfg["project"], cfg["branch"], cfg["environment"])
+        board.init(root, cfg["project"], cfg["branch"], cfg["environment"], repair_once=args.repair_once)
         flow.setup_team(root)
         for kind, hours in record["work_hours"].items():
             until = datetime.now(timezone.utc) + timedelta(hours=hours)

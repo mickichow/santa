@@ -59,13 +59,15 @@ def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def init(directory, project, branch="main", environment="production"):
+def init(directory, project, branch="main", environment="production", *, repair_once=False):
     """Initialize a fresh private directory. Never replace an existing board."""
     root = Path(directory)
     parts = project.split("/")
     require(len(parts) == 2 and all(identifier(p) for p in parts), "Expected owner/repository")
     state = dict(schema=1, project=project, branch=path(branch), environment=identifier(environment),
                  paused=False, tasks={}, grants={}, keys={})
+    if repair_once:
+        state["repair_once"] = True
     root.mkdir(mode=0o700, exist_ok=False)
     for role in ROLES:
         token = secrets.token_hex(32)
@@ -270,6 +272,7 @@ def transition(state, item, op, data, now, member=None):
         item["depends_on"] = []
         item.pop("plan", None)
     if item["status"] in ("ready", "new", "needs_answer"):
+        item.pop("repair", None)
         for field in ("candidate", "review_evidence", "changed", "work_grant", "source",
                       "review_report", "review_hold", "publication"):
             item.pop(field, None)
@@ -277,6 +280,22 @@ def transition(state, item, op, data, now, member=None):
         item.pop("reason", None)
     item["version"] += 1
     return grant
+
+
+def queue_repair(state, item, now):
+    """Reuse only standing work authority. Missing proof or model disagreement alone cannot retry."""
+    report = item["review_report"]
+    failed = [row for row in report["cases"] if row["status"] == "failed"]
+    if (item["attempts"] != 1 or item["source"].get("pr") or risk(item)[0] != "low"
+            or not failed or any(row["status"] not in ("verified", "failed") for row in report["cases"])
+            or any(value not in ("verified", "failed") for value in report["assessment"].values())):
+        return
+    gate = decision(state, dict(item, status="ready"), now)
+    if not gate["allowed"] or gate["grant"] != item["work_grant"] or "task" in state["grants"][gate["grant"]]:
+        return
+    item.update(status="ready", repair=dict(candidate=item["candidate"], source=item["source"], findings=failed[:3]))
+    for key in ("work_grant", "candidate", "source", "changed", "review_evidence", "review_report"):
+        item.pop(key, None)
 
 
 def restore_intake(db, tasks):
@@ -434,6 +453,9 @@ def apply(directory, token, request, *, clock=None):
                 require(offer.get("checking"), "Start a fresh review first")
                 evidence.record(item, data["report"], member, ticket)
             result = view(state, item, now)
+            if op == "finish_review" and state.get("repair_once") and item["status"] == "failed":
+                queue_repair(state, item, now)
+                result = view(state, item, now) | {"review_report": result["review_report"]}
         elif op == "dispatch":
             result = elves.schedule(state, now, commit=True)
             if not result["created"] and not result["removed"]:

@@ -14,9 +14,10 @@ BRIEF = (
     "Produce one small implementation plan for the stated wish or ask one essential question. "
     "Use the supplied committed files only. Describe the observable change, what must stay true "
     "and the smallest direct proof, including a negative case where relevant. "
-    "Classify text corrections as copy. Flag all sensitive effects and use unknown if uncertain. "
+    "Name a concrete input, action and expected result, preserving relevant exclusions. "
+    "Use only tests appropriate to the requested change. Classify text corrections as copy. Flag all sensitive effects and use unknown if uncertain. "
     "Never grant permission, run commands, publish or invent paths. Respect prior answers. "
-    "Use only known prerequisite IDs. Return a decision with op plan or ask."
+    "Keep each text field within 400 characters. Use only known prerequisite IDs. Return a decision with op plan or ask."
 )
 
 

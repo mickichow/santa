@@ -6,7 +6,7 @@ from pathlib import Path
 import time
 
 from . import agent, autopilot, copy_proof, wishlist
-from .board import apply, enroll
+from .board import apply, effects, enroll
 from .candidate import Candidate
 from .planner import plan
 from .review import review
@@ -19,7 +19,7 @@ TEAM = dict(elves="router", santa="intake", workshop="north", reviewer="check")
 REQUIRED = {"project", "branch", "environment", "board", "repo", "wishlist", "requester",
             "files", "check", "probe"}
 CUSTOM = {"planner", "author", "reviewer"}
-OPTIONAL = {"codex", "model", "driver", "live_probe", "rules", "areas", "markdown"} | CUSTOM
+OPTIONAL = {"specialists", "context", "codex", "model", "driver", "live_probe", "rules", "areas", "markdown"} | CUSTOM
 HALT = {"held", "occupied", "stale", "rolled_back", "preflight_failed", "sync_required"}
 
 
@@ -35,7 +35,7 @@ def profile(filename):
     require(isinstance(data, dict) and REQUIRED <= set(data) <= REQUIRED | OPTIONAL,
             "Check required and unknown profile fields")
     require(type(data.get("markdown", False)) is bool, "Expected a boolean markdown option")
-    require(all(isinstance(v, str) and v.strip() for k, v in data.items() if k not in ("files", "areas", "markdown")),
+    require(all(isinstance(v, str) and v.strip() for k, v in data.items() if k not in ("files", "areas", "markdown", "context", "specialists")),
             "Expected nonempty profile strings")
     identifier(data["requester"])
     files = unique(data["files"], path)
@@ -44,6 +44,8 @@ def profile(filename):
     require(isinstance(areas, dict) and set(areas) <= set(files), "Map approved files to areas")
     for value in areas.values():
         identifier(value)
+    if "specialists" in data:
+        effects(data["specialists"])
     if "codex" in data:
         require(not CUSTOM.intersection(data), "Choose Codex or custom agents")
     else:
@@ -59,6 +61,11 @@ def profile(filename):
     for name in (CUSTOM | {"codex", "check", "probe", "driver", "live_probe"}).intersection(data):
         require(not Path(agent.executable(data[name])).resolve().is_relative_to(repo),
                 "Keep trusted programs outside the target checkout")
+    if "context" in data:
+        require(isinstance(data["context"], dict) and data["context"], "Expected pinned context files")
+        from .workshop import references
+        source = Candidate(repo, data["project"], data["branch"])
+        require(references(source, files, data["context"]) == data["context"], "Review the changed context")
     return data
 
 
@@ -183,10 +190,11 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
                 return {"status": "stopped"}
             spend()
             if role == "reviewer":
-                result = review(*args, **common, **settings("reviewer"), probe=cfg["probe"])
+                result = review(*args, **common, **settings("reviewer"), probe=cfg["probe"],
+                                rules=cfg.get("rules"), specialists=cfg.get("specialists"))
             elif role == "workshop":
                 result = work(*args, **common, **settings("author"), check=cfg["check"], draft_pr=draft_pr,
-                              include_issue=application)
+                              include_issue=application, context=cfg.get("context"), rules=cfg.get("rules"))
             elif (markdown and os.path.samefile(cfg["check"], copy_proof.__file__)
                   and not copy_proof.requested(tasks[offer["id"]])):
                 result = call("santa", "ask", id=offer["id"], version=offer["version"], ticket=offer["ticket"],
