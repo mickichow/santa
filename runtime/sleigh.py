@@ -65,8 +65,8 @@ def inventory(source):
         return [s for s in paths if re.search(pattern, s, re.I)][:10]
     return dict(skipped_names=len(names) - len(paths), stack=sorted({v for k, v in MARKERS.items() if k in paths}),
                 app_entries=sorted(set(paths) & set(app_host.ENTRIES)),
-                infrastructure=some(r"(^|/)(serverless\.ya?ml|template\.ya?ml|kustomization\.ya?ml|"
-                                    r"service\.ya?ml|schema\.sql|migrations/[^/]+\.sql)$"),
+                infrastructure=some(r"(^|/)((serverless|template|kustomization|deployment|service|chart)\.ya?ml|"
+                                    r"schema\.sql|migrations/[^/]+\.sql)$"),
                 rules=some(r"(^|/)(AGENTS|CLAUDE|CONTRIBUTING|GLOSSARY|DECISIONS)[.]md$"),
                 tests=some(r"(^|/)(tests?/|test_|pytest|playwright[.]config|vitest[.]config)|[.](test|spec)[.]"),
                 delivery=some(r"^([.]github/workflows/|Dockerfile|vercel[.]json|netlify[.]toml|fly[.]toml)"),

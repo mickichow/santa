@@ -175,6 +175,16 @@ class PromotionTest(AppFixture):
         self.assertTrue(self.owner("deliveries")["pending"])
         self.assertFalse(self.switched)
 
+    def test_right_revision_wrong_staging_content_cannot_qualify(self):
+        source = inspect(self.source, "main")
+        proof = self.source.parent / "generated"
+        proof.mkdir()
+        private(proof / self.base, app_checks.digest(["Help", "ready"]))
+        app = dict(infrastructure=self.target, routes=["/", "/health"])
+        self.assertRaisesRegex(ValueError, "Staging differs", providers.staged, app, source, self.base)
+        self.assertEqual(self.requests, [("stage", "/", self.base), ("stage", "/health", self.base)])
+        self.assertFalse(self.switched)
+
     def test_only_exact_private_target_and_approved_columns(self):
         preview = self.cli(*self.options)
         self.target["provider"]["uid"] = "other"
@@ -188,6 +198,8 @@ class PromotionTest(AppFixture):
         self.assertRaises(ValueError, infrastructure.database, dict(infrastructure=self.target))
 
     def test_owner_target_discovery_never_promotes_a_repository_file(self):
+        self.files["deployment.yaml"] = "kind: Deployment"
+        self.commit()
         directory = self.root / ".santa" / "targets" / "demo" / "atlas"
         directory.mkdir(parents=True)
         file = directory / "preview.json"
@@ -195,6 +207,7 @@ class PromotionTest(AppFixture):
         with patch.dict(os.environ, HOME=str(self.root)):
             args = [*self.options[:-4], "--environment", "preview"]
             info = self.cli(*args)
+            self.assertIn("deployment.yaml", info["findings"]["infrastructure"])
             self.assertEqual(info["findings"]["owner_target"], str(file))
             self.assertEqual(info["autopilot"]["destination"], "kubernetes")
             self.assertFalse(self.requests or self.home.exists())
