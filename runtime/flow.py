@@ -19,7 +19,7 @@ TEAM = dict(elves="router", santa="intake", workshop="north", reviewer="check")
 REQUIRED = {"project", "branch", "environment", "board", "repo", "wishlist", "requester",
             "files", "check", "probe"}
 CUSTOM = {"planner", "author", "reviewer"}
-OPTIONAL = {"codex", "model", "driver", "live_probe", "rules", "areas"} | CUSTOM
+OPTIONAL = {"codex", "model", "driver", "live_probe", "rules", "areas", "markdown"} | CUSTOM
 HALT = {"held", "occupied", "stale", "rolled_back", "preflight_failed", "sync_required"}
 
 
@@ -34,7 +34,8 @@ def profile(filename):
     data = json.loads(filename.read_text(encoding="utf-8"))
     require(isinstance(data, dict) and REQUIRED <= set(data) <= REQUIRED | OPTIONAL,
             "Check required and unknown profile fields")
-    require(all(isinstance(v, str) and v.strip() for k, v in data.items() if k not in ("files", "areas")),
+    require(type(data.get("markdown", False)) is bool, "Expected a boolean markdown option")
+    require(all(isinstance(v, str) and v.strip() for k, v in data.items() if k not in ("files", "areas", "markdown")),
             "Expected nonempty profile strings")
     identifier(data["requester"])
     files = unique(data["files"], path)
@@ -68,6 +69,12 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
 
     cfg = profile(filename)
     board, repo = cfg["board"], cfg["repo"]
+    home = Path(filename).resolve().parent
+    markdown = cfg.get("markdown", False)
+    if markdown or (home / "sleigh.json").exists():
+        from .elf import managed
+        require(markdown and Path(filename).resolve() == home / "runner.json", "Use the managed runner")
+        managed(home)
     target = {k: cfg[k] for k in ("project", "branch", "environment")}
     require(1 <= steps <= 1000 and (interval is None or interval > 0), "Invalid run limits")
     require(draft_pr is None or (execute and draft_pr == cfg["project"]), "Wrong draft PR target")
@@ -99,11 +106,13 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
     def status(label):
         state = snapshot()
         if execute:
-            wishlist.write_status(board, state["tasks"], label)
+            wishlist.write_status(board, state["tasks"], label, markdown=markdown)
         return dict(status=label, tasks={t["id"]: t["status"] for t in state["tasks"]})
 
     def advance(tasks):
         if delivery:
+            if markdown and any(t["status"] in ("merged", "verified") for t in tasks.values()):
+                managed(home)
             result = deliver(board, key("rudolph"), repo, **target, driver=cfg["driver"],
                              probe=cfg["live_probe"], execute=True)
             if result["status"] not in ("idle", "blocked"):
@@ -114,6 +123,8 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
             offer = next((o for o in queue["offers"] if o["role"] == role), None)
             if not offer:
                 continue
+            if markdown:
+                managed(home)
             require(offer["worker"] == TEAM[role] and offer["id"] in tasks, "Unexpected assignment")
             if role in ("santa", "workshop"):
                 source = Candidate(repo, cfg["project"], cfg["branch"])
@@ -151,11 +162,15 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
         while True:
             state = snapshot()
             tasks = {item["id"]: item for item in state["tasks"]}
+            if execute and markdown and (home / "stop").exists():
+                (home / "stop").unlink()
+                yield status("stopped")
+                return
             if state["paused"] or call("rudolph", "deliveries")["pending"]:
                 yield status("paused" if state["paused"] else "held")
                 return
             try:
-                pending = wishlist.changes(cfg["wishlist"], tasks, cfg["requester"])
+                pending = wishlist.changes(cfg["wishlist"], tasks, cfg["requester"], markdown=markdown)
             except ValueError:
                 status("check wish list")
                 raise

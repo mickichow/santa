@@ -32,6 +32,9 @@ class Candidate:
                    GIT_NO_REPLACE_OBJECTS="1", GIT_TERMINAL_PROMPT="0", GIT_LITERAL_PATHSPECS="1",
                    GIT_AUTHOR_NAME="Santa Workshop", GIT_COMMITTER_NAME="Santa Workshop",
                    GIT_AUTHOR_EMAIL="workshop@example.invalid", GIT_COMMITTER_EMAIL="workshop@example.invalid")
+        env["GIT_NO_LAZY_FETCH"] = "1"
+        if not remote:
+            env["GIT_ALLOW_PROTOCOL"] = ""
         if index:
             env["GIT_INDEX_FILE"] = str(index)
         if remote:

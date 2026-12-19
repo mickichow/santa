@@ -57,6 +57,25 @@ A copyable draft and permission to post are separate. Missing or truncated cover
 
 Approve the exact preview and destination after review. A comment requires its own approval for the specific issue and text. [The publication guard](skills/santa/references/publish.md) applies across tools. For drafting, use read-only host permissions. For posting, require host confirmation for writes on **every** enabled route, including CLI, API and MCP. A shell hook alone cannot enforce this. Keep sensitive evidence private.
 
+## Start on an existing project
+
+**Sleigh Ride** previews the project and builds a private workspace after approval. **Elf Check** reports what is ready and what needs attention. These two modes use a reviewed copy of the Santa runtime outside the project. The installed skill alone can still draft and review issues.
+
+| Task | Claude Code | Codex |
+| --- | --- | --- |
+| Preview setup | `/santa sleigh-ride` | `$santa sleigh-ride` |
+| Inspect the workspace | `/santa elf-check` | `$santa elf-check` |
+
+From a trusted Santa checkout, run `python3 -m runtime sleigh-ride "$project"` with the path to your existing checkout. See the [walkthrough](docs/sleigh-ride.md) for a one-time approval, background monitoring, checks and stopping safely.
+
+Append a line to the private **WISHLIST.md** and follow **STATUS.md**. Santa supplies the ID.
+
+```markdown
+- Replace "Hlep" with "Help"
+```
+
+The included check covers an exact change to one text document. Application work needs project-specific tests. The background runner stops at independent review and never opens a PR or deploys.
+
 ## Run the whole wish list
 
 After [one-time setup](docs/wish-list.md), add a line such as `W1 | Change Hlep to Help. Keep the link destination.` to a private text file. If Santa needs clarification, the board’s status report shows the question. Append your answer and the next pass picks it up.

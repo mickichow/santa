@@ -9,7 +9,7 @@ import sys
 import time
 
 from .board import apply, enroll, init
-from . import flow
+from . import flow, elf, sleigh
 from .elves import MEMBER_ROLES
 from .watch import watch
 from .workshop import work
@@ -20,6 +20,27 @@ from .rudolph import deliver
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
+    ride = sub.add_parser("sleigh-ride", help="Preview or set up an existing GitHub checkout")
+    ride.add_argument("repo", type=Path)
+    ride.add_argument("--home", type=Path, help="New private directory outside the project")
+    ride.add_argument("--branch")
+    ride.add_argument("--environment", default="sandbox")
+    ride.add_argument("--requester", default="owner")
+    ride.add_argument("--file", action="append", help="Approved committed path. Repeat for more")
+    ride.add_argument("--rules", help="Project constraints for the planner")
+    ride.add_argument("--agents", nargs=3, metavar=("PLANNER", "AUTHOR", "REVIEWER"))
+    for name in ("codex", "model", "check", "probe", "driver", "live-probe"):
+        ride.add_argument("--" + name)
+    ride.add_argument("--allow-work", nargs=2, metavar=("KIND", "HOURS"), action="append", default=[],
+                      help="Allow local work for this kind and duration. Repeat for more kinds")
+    ride.add_argument("--watch", action="store_true", help="Start a bounded background runner on first setup")
+    ride.add_argument("--apply", metavar="CODE", help="Apply this exact preview")
+    health = sub.add_parser("elf-check", help="Inspect a private Sleigh Ride workspace")
+    health.add_argument("home", type=Path)
+    actions = health.add_mutually_exclusive_group()
+    actions.add_argument("--repair", action="store_true", help="Regenerate missing status reports")
+    actions.add_argument("--start", action="store_true", help="Start local background work and review")
+    actions.add_argument("--stop", action="store_true", help="Request a stop between actions")
     create = sub.add_parser("init", help="Create a new private board directory")
     create.add_argument("board", type=Path)
     create.add_argument("project", help="owner/repository")
@@ -82,6 +103,14 @@ def main():
     release.add_argument("--timeout", type=int, default=300)
     args = parser.parse_args()
     try:
+        if args.command in ("sleigh-ride", "elf-check"):
+            try:
+                result = sleigh.setup(args) if args.command == "sleigh-ride" else elf.elf_check(args)
+            except (ValueError, KeyError, TypeError, IndexError, OSError, sqlite3.Error) as exc:
+                reason = str(exc) if isinstance(exc, sleigh.Invalid) else "Check paths, permissions and private configuration"
+                result = dict(status="blocked", issues=[reason])
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return int(result["status"] == "blocked")
         if args.command == "init":
             result = init(args.board, args.project, args.branch, args.environment)
             if args.team:
