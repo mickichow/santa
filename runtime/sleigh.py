@@ -65,12 +65,18 @@ def inventory(source):
                 documents=some(r"^(readme[.]md|[a-z0-9_-]+[.]txt|docs/[a-z0-9_./-]+[.](md|txt))$"))
 
 
+def within(location, root):
+    # The same directory can have different spellings on a case-insensitive volume.
+    return location.is_relative_to(root) or (root.exists() and any(
+        parent.exists() and parent.samefile(root) for parent in (location, *location.parents)))
+
+
 def program_hashes(config, repo):
     result = {}
     for key in ("codex", "planner", "author", "reviewer", "check", "probe", "driver", "live_probe"):
         if key in config:
             program = Path(agent.executable(config[key])).resolve()
-            require(not program.is_relative_to(repo), "Use trusted programs outside the original checkout")
+            require(not within(program, repo), "Use trusted programs outside the original checkout")
             digest = sha256()
             with program.open("rb") as stream:
                 for block in iter(lambda: stream.read(1024 * 1024), b""):
@@ -90,7 +96,7 @@ def plan(args):
     home = args.home or Path.home() / ".santa" / source.project
     require(not home.is_symlink(), "Use a private directory, not a link")
     home = home.resolve()
-    require(not home.is_relative_to(repo) and not repo.is_relative_to(home),
+    require(not within(home, repo) and not within(repo, home),
             "Use a dedicated home outside the original checkout")
     found = inventory(source)
     files = args.file or (["README.md"] if "README.md" in found["documents"] else found["documents"][:1])

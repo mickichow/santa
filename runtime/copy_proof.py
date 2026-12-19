@@ -18,6 +18,12 @@ def correction(title):
     return match.groups() if match else None
 
 
+def requested(issue):
+    edit = correction(issue["title"])
+    answers = issue.get("answers", [])
+    return edit or (correction(answers[-1]["answer"]) if answers else None)
+
+
 def check(data):
     if data.get("op") == "catalog":
         return dict(cases=[dict(id=k, criterion=c, description=d, required=True)
@@ -26,11 +32,16 @@ def check(data):
     valid = len(before) == 1 and before.keys() == after.keys()
     name = next(iter(before), "")
     valid = valid and name.lower().endswith((".txt", ".md")) and bool(before[name])
+    edit = requested(data["issue"])
     if "op" not in data:
-        if not valid or data["plan"]["kind"] != "copy" or before[name] == after[name]:
-            raise ValueError("A single document change is required")
+        if not valid or not edit or data["plan"]["kind"] != "copy":
+            raise ValueError("A single literal document change is required")
+        old, new, target = edit
+        pos = before[name].find(old)
+        if (target not in (None, name) or pos < 0 or old == new or before[name].rfind(old) != pos
+                or after[name] != before[name][:pos] + new + before[name][pos + len(old):]):
+            raise ValueError("The change differs from the requested replacement")
         return {"effects": []}
-    edit = correction(data["issue"]["title"])
     rows = {k: dict(status="not_checked", observation="Need one exact replacement in one document")
             for k in data["ids"]}
     if valid and edit:

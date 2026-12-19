@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import time
 
-from . import agent, wishlist
+from . import agent, copy_proof, wishlist
 from .board import apply, enroll
 from .candidate import Candidate
 from .planner import plan
@@ -140,6 +140,10 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
                 result = review(*args, **common, **settings("reviewer"), probe=cfg["probe"])
             elif role == "workshop":
                 result = work(*args, **common, **settings("author"), check=cfg["check"], draft_pr=draft_pr)
+            elif (markdown and os.path.samefile(cfg["check"], copy_proof.__file__)
+                  and not copy_proof.requested(tasks[offer["id"]])):
+                result = call("santa", "ask", id=offer["id"], version=offer["version"], ticket=offer["ticket"],
+                              question='Which exact edit? Reply with Replace "old" with "new".')
             else:
                 result = plan(*args, **common, **settings("planner"), known=tasks, files=cfg["files"],
                               areas=cfg["areas"],

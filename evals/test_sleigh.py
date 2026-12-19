@@ -114,7 +114,7 @@ class SleighTest(unittest.TestCase):
         sha = self.git("rev-parse", "HEAD")
         self.assertEqual(sha, subprocess.check_output(["git", "rev-parse", "HEAD"],
                          cwd=self.home / "checkout", text=True).strip())
-        self.assertIn("Which spelling?", self.report.read_text())
+        self.assertIn("Which exact edit?", self.report.read_text())
         history = self.owner("history")
         original = self.report.read_text()
         self.report.unlink()
@@ -132,7 +132,7 @@ class SleighTest(unittest.TestCase):
 
     def test_copy_grant_never_authorizes_high_risk_work(self):
         self.setup_home("--allow-work", "copy", "2")
-        self.wishes.write_text("- Change payment access\n")
+        self.wishes.write_text('- Replace "payment access" with "new permissions"\n')
         self.cli("run", self.profile, "--execute")
         item = self.owner("list")["tasks"][0]
         self.assertEqual(item["status"], "ready")
@@ -142,6 +142,10 @@ class SleighTest(unittest.TestCase):
 
     def test_reject_unsafe_destinations_and_unsupported_scopes(self):
         self.cli(*self.options, "--home", self.source / "santa", error=True)
+        alias = self.source.with_name(self.source.name.upper())
+        if alias.exists() and alias.samefile(self.source):
+            self.cli(*self.options, "--home", alias / "new" / "santa", error=True)
+            self.assertFalse((self.source / "new").exists())
         self.cli(*self.options, "--file", ".env", error=True)
         self.cli(*self.options, "--file", "../another", error=True)
         self.cli(*self.options, "--probe", self.author, error=True)
@@ -157,8 +161,13 @@ class SleighTest(unittest.TestCase):
         self.wishes.write_text("- Please correct my typo\n")
         self.cli("run", self.profile, "--execute")
         item = self.owner("list")["tasks"][0]
-        self.assertTrue(item["review_hold"])
-        self.assertEqual(item["review_report"]["verdict"], "not_checked")
+        self.assertEqual(item["status"], "needs_answer")
+        self.assertEqual(item["attempts"], 0)
+        answer = item["id"] + "/" + str(item["question_version"]) + " | " + WISH[2:]
+        with self.wishes.open("a") as out:
+            out.write(answer + "\n")
+        self.cli("run", self.profile, "--execute")
+        self.assertEqual(self.owner("list")["tasks"][0]["status"], "verified")
 
     def test_doctor_refuses_key_drift_and_missing_wishes(self):
         self.setup_home()
@@ -225,7 +234,11 @@ class SleighTest(unittest.TestCase):
         self.cli("run", self.profile, "--execute")
         item = self.owner("list")["tasks"][0]
         self.assertEqual(item["status"], "failed")
-        self.assertEqual(item["review_report"]["criteria"]["preserve"], "failed")
+        self.assertIn("check", item["reason"])
+        self.assertNotIn("candidate", item)
+        refs = subprocess.check_output(["git", "branch", "--list", "workshop/*"],
+                                       cwd=self.home / "checkout", text=True)
+        self.assertEqual(refs, "")
 
     def test_custom_check_and_probe_are_never_run_by_setup(self):
         signal = self.root / "touched"
