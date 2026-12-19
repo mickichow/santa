@@ -59,6 +59,9 @@ def managed(home):
     original = Path(record["original"])
     policy = record.get("autopilot")
     programs = cfg.copy()
+    if "pytest_python" in record:
+        require(autopilot.runtime_digest() == record["runtime"], "Review the updated test runner")
+        programs["pytest_python"] = record["pytest_python"]
     if policy:
         autopilot.receipt(home, record)
         require(policy["runtime"] == autopilot.runtime_digest(), "Autopilot runtime changed. Review setup")
@@ -69,6 +72,12 @@ def managed(home):
     require(program_hashes(programs, original) == record["programs"],
             "A trusted program changed. Review it before setting up a new home")
     copy = Candidate(cfg["repo"], cfg["project"], cfg["branch"])
+    if "proposal" in record:
+        proposal = record["proposal"]
+        require(copy.base == record["revision"] == proposal["revision"]
+                and cfg["files"] == proposal["files"]
+                and cfg["wishlist"].read_text() == "# Wish list\n\n- " + proposal["wish"] + "\n",
+                "Use a new discovery proposal for a different wish or revision")
     copy.git("merge-base", "--is-ancestor", record["revision"], copy.base)
     require(all(v is not None for v in copy.read(cfg["files"], {}).values()), "Missing scoped file")
     source = inspect(original, cfg["branch"])

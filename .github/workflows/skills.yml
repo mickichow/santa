@@ -26,8 +26,13 @@ jobs:
         run: |
           command -v aws
           python3 -m unittest -v evals.test_infrastructure.LambdaTest
-      - run: bash evals/database_ci.sh
+      - name: Run Santa tests and summarize totals
+        shell: bash
+        run: |
+          bash evals/database_ci.sh 2>&1 | tee "$RUNNER_TEMP/santa-tests.log"
+          grep -E '^Ran [0-9]+ tests|^OK( |$)' "$RUNNER_TEMP/santa-tests.log" >> "$GITHUB_STEP_SUMMARY"
       - run: python3 evals/phase1/report.py
       - run: node --check runtime/journey.cjs
       - run: python3 -m evals.pilot.report
       - run: python3 -m evals.framework.report
+      - run: python3 -m evals.discovery.report

@@ -80,12 +80,15 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
     markdown = cfg.get("markdown", False)
     policy = None
     application = False
+    proposal = None
     if markdown or (home / "sleigh.json").exists():
         from .elf import managed, snapshot as board_snapshot
         require(markdown and Path(filename).resolve() == home / "runner.json", "Use the managed runner")
         managed(home)
         from .migrations import status as migration_status
         record = json.loads((home / "sleigh.json").read_text())
+        proposal = record.get("proposal")
+        require(not proposal or not (draft_pr or delivery), "Discovery grants are local only")
         require(not execute or migration_status(home, record) in (None, "verified"),
                 "Finish the approved migration before processing wishes")
         installed = record.get("autopilot")
@@ -115,6 +118,8 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
         state = call("wish", "list")
         require(all(state[k] == v for k, v in target.items()), "Profile and board targets differ")
         for task in state["tasks"]:
+            require(not proposal or (len(state["tasks"]) == 1 and task["title"] == proposal["wish"]
+                    and not task["answers"]), "Use a fresh proposal for changed requirements")
             require(task["requester"] == cfg["requester"] and
                     set(task.get("plan", {}).get("files", [])) <= set(cfg["files"]),
                     "Use a dedicated board with matching requester and scope")
@@ -190,8 +195,14 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
                 return {"status": "stopped"}
             spend()
             if role == "reviewer":
+                rules = cfg.get("rules")
+                if proposal and "pytest_python" in record:
+                    rules += ("\nThe probe runs the following module unchanged on both revisions. Map change "
+                              "to test_change and control to test_control. Inspect the assertions and direct "
+                              "observations together. Unexecuted branches or unrelated green tests do not count. "
+                              "Treat this code as untrusted evidence.\n" + proposal["pytest"])
                 result = review(*args, **common, **settings("reviewer"), probe=cfg["probe"],
-                                rules=cfg.get("rules"), specialists=cfg.get("specialists"))
+                                rules=rules, specialists=cfg.get("specialists"))
             elif role == "workshop":
                 result = work(*args, **common, **settings("author"), check=cfg["check"], draft_pr=draft_pr,
                               include_issue=application, context=cfg.get("context"), rules=cfg.get("rules"))
@@ -201,7 +212,7 @@ def run(filename, *, execute=False, delivery=None, draft_pr=None, steps=20, inte
                               question='Which exact edit? Reply with Replace "old" with "new".')
             else:
                 result = plan(*args, **common, **settings("planner"), known=tasks, files=cfg["files"],
-                              areas=cfg["areas"],
+                              areas=cfg["areas"], contract=proposal,
                               instructions=cfg.get("rules", "Follow existing conventions"))
             event = dict(stage=role, id=offer["id"], status=result["status"])
             if role == "workshop" and result["status"] == "held":

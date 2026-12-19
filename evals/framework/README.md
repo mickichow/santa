@@ -41,6 +41,8 @@ The last three runs also combined all 11 files from five verified branches in a 
 
 ## Reproduce
 
+The macOS helper now lives in [runtime/isolated.py](../../runtime/isolated.py). For the historical checkout below, copy that file too. It supplies the evaluation sandbox.
+
 From the full Santa checkout, recompute totals without Django, network access or model calls.
 
 ```sh

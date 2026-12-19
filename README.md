@@ -9,7 +9,7 @@ Turn a rough request into a GitHub issue a coding agent can act on. **Check It T
 | Draft a precise change | `/wish Change “Svae” to “Save” on Profile only` | `$wish Change “Svae” to “Save” on Profile only` |
 | Talk through a decision | `/santa Help readers hide finished books` | `$santa Help readers hide finished books` |
 
-Install either skill or both. By default, drafts use the language of the project’s issues. You can request another. Approved labels stay verbatim.
+Install either skill or both for drafting and reviewing issues. **Automation needs a separate, full Santa checkout.** Copying a skill does not install Workshop, the independent Check It Twice runner or any background service. By default, drafts use the language of the project’s issues. You can request another. Approved labels stay verbatim.
 
 For reliable selection, name the skill as shown above. If you prefer natural requests and have both installed, you can add this optional note to your project’s `AGENTS.md` for Codex.
 
@@ -72,7 +72,9 @@ The two skills above work with GitHub issues. The local runtime below takes wish
 
 From a trusted Santa checkout, run `python3 -m runtime sleigh-ride "$project"` with the path to your existing checkout. See the [walkthrough](docs/sleigh-ride.md) for a one-time approval, background monitoring, checks and stopping safely.
 
-For a change spanning source and regression tests, [approve an exact file set](docs/sleigh-ride.md#code-and-its-tests-together) for local work. The [Django pilot](evals/framework/README.md) tested existing project code with real models and upstream tests.
+When the relevant files are unknown, [explore one wish](docs/discovery.md). Review the sharing scope, then the proposed changes, existing tests and evidence. See the [comparison with ordinary Codex](evals/discovery/README.md).
+
+For a change spanning source and regression tests, [approve an exact file set](docs/sleigh-ride.md#code-and-its-tests-together) for local work. The [Django pilot](evals/framework/README.md) used five development exercises, operator-selected files and a subset of upstream tests. Those exercises were used to improve Santa and do not estimate success on unseen requests.
 
 For a small HTML interaction, [set up a Chromium journey](docs/journeys.md) to test the exact action and a negative case. Sleigh Ride also offers read-only project references, one bounded correction and a second assessment for selected risks.
 
@@ -127,6 +129,17 @@ Try `python3 -m runtime.rudolph_demo` for two offline runs with Git, a local HTT
 ## Install or update
 
 Choose a reviewed revision of [this repository](https://github.com/mickichow/santa). Copy the full commit SHA from its commit page. Pinning keeps an update from changing the instructions unnoticed.
+
+**For local automation** keep the complete clone outside your project. Set `REV` first and choose an unused directory for `SANTA_RUNTIME`. Run the runtime commands from that directory.
+
+```sh
+git clone --no-checkout https://github.com/mickichow/santa.git "${SANTA_RUNTIME:?Choose a new directory}" &&
+  git -C "$SANTA_RUNTIME" checkout --detach "${REV:?Set the full SHA}" &&
+  test "$(git -C "$SANTA_RUNTIME" rev-parse HEAD)" = "$REV" &&
+  cd "$SANTA_RUNTIME" && python3 -B -m runtime sleigh-ride --help
+```
+
+**For the conversational skills** copy the individual folders into a discovery directory.
 
 | Host | Current project | All projects for your user |
 | --- | --- | --- |

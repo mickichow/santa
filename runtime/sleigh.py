@@ -82,7 +82,7 @@ def within(location, root):
 
 def program_hashes(config, repo, *, proposed=None):
     result = {}
-    for key in ("codex", "planner", "author", "reviewer", "check", "probe", "driver", "live_probe", "rehearse", "docker"):
+    for key in ("codex", "planner", "author", "reviewer", "check", "probe", "driver", "live_probe", "rehearse", "docker", "pytest_python"):
         if proposed and key in proposed:
             result[key] = sha256(proposed[key]).hexdigest()
             continue
@@ -123,6 +123,31 @@ def plan(args):
     home = home.resolve()
     require(not within(home, repo) and not within(repo, home),
             "Use a dedicated home outside the original checkout")
+    require(not (args.share or args.root), "Use --share or --root with --explore")
+    require(not args.pytest_python or args.proposal, "Use --pytest-python with --proposal")
+    proposal = None
+    scripted = {}
+    if args.proposal:
+        from .explore import load
+        require(not (args.file or args.context_file or args.rules or args.autopilot or args.driver
+                     or args.live_probe or args.journey or args.kit or args.app_image or args.work_set)
+                and args.environment == "sandbox", "Use a separate local proposal without scope or delivery overrides")
+        proposal = load(args.proposal, source)
+        args.file = proposal["files"]
+        args.work_set = bool(args.allow_work and len(args.file) > 1)
+        if args.pytest_python:
+            from .pytest_proof import wrapper
+            require(not (args.check or args.probe) and not within(Path(args.pytest_python).absolute(), repo),
+                    "Choose a separate trusted pytest environment or owner adapters")
+            body = wrapper(home, args.pytest_python, proposal)
+            scripted = {"check": body, "probe": body}
+            args.check = args.probe = str(home / "test-proposal")
+        require(args.check and args.probe, "Supply trusted adapters or approve a pytest proposal")
+        args.rules = ("Implement only the wish in the selected source files. Existing tests are read-only. "
+                      "The following contract was approved for this wish. Use its proof and preservation "
+                      "examples verbatim in the plan. If a material requirement is missing, ask. "
+                      "Do not replace the approved examples with new ones. "
+                      + json.dumps({key: proposal[key] for key in ("tests", "outcome", "preserve", "proof")}))
     if args.journey:
         directory = args.journey.resolve(strict=True)
         require(not within(directory, repo) and not within(directory, home)
@@ -237,13 +262,19 @@ def plan(args):
                 outcome="", reversible=True, isolated=True)))[0] == "high"]
     if flagged and grants:
         issues.append("Remove standing work and Autopilot for sensitive paths")
-    hashes = program_hashes(programs, repo, proposed=autopilot.scripts(policy))
-    if not args.app_image and cfg.get("codex") and os.path.samefile(cfg["codex"], cfg["probe"]):
+    if scripted:
+        programs["pytest_python"] = args.pytest_python
+    hashes = program_hashes(programs, repo, proposed=scripted or autopilot.scripts(policy))
+    if not scripted and not args.app_image and cfg.get("codex") and os.path.samefile(cfg["codex"], cfg["probe"]):
         issues.append("Use a probe separate from Codex")
-    if not args.app_image and args.agents and os.path.samefile(cfg["reviewer"], cfg["probe"]):
+    if not scripted and not args.app_image and args.agents and os.path.samefile(cfg["reviewer"], cfg["probe"]):
         issues.append("Use a probe separate from the reviewer")
     record = dict(original=str(repo), revision=source.base, profile=cfg, programs=hashes,
                   work_hours=grants, watch=bool(args.watch or policy))
+    if proposal:
+        record["proposal"] = proposal
+        if scripted:
+            record.update(pytest_python=args.pytest_python, runtime=autopilot.runtime_digest())
     if args.work_set:
         require(grants and args.check and args.file and len(files) >= 2 and not (
             args.autopilot or args.driver or args.live_probe), "Use --work-set with local checks, --allow-work and multiple files")
@@ -268,6 +299,9 @@ def smoke():
 
 def setup(args):
     from .elf import diagnose, start
+    if args.explore is not None:
+        from .explore import explore
+        return explore(args, inspect(args.repo.resolve(strict=True), args.branch))
     home, record, preview = plan(args)
     if not args.apply:
         return preview
@@ -289,6 +323,11 @@ def setup(args):
         copy = Candidate(repo, cfg["project"], cfg["branch"])
         require(copy.base == record["revision"], "Source moved. Review a new preview")
         copy.read(cfg["files"], {})
+        if "pytest_python" in record:
+            from .pytest_proof import wrapper
+            program = home / "test-proposal"
+            program.write_bytes(wrapper(home, record["pytest_python"], record["proposal"]))
+            program.chmod(0o700)
         policy = record.get("autopilot")
         if policy:
             report = autopilot.rehearse(record, copy)
@@ -308,6 +347,8 @@ def setup(args):
                             until=until.strftime("%Y-%m-%dT%H:%M:%SZ")))
         with (home / "WISHLIST.md").open("x", encoding="utf-8") as out:
             out.write("# Wish list\n\n")
+            if "proposal" in record:
+                out.write("- " + record["proposal"]["wish"] + "\n")
         for name, value in (("runner.json", cfg), ("sleigh.json", record)):
             (home / name).write_text(json.dumps(value, indent=2) + "\n")
         wishlist.write_status(root, [], "ready", markdown=True)
