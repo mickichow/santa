@@ -11,6 +11,7 @@ import time
 
 from . import board, flow, wishlist
 from .candidate import Candidate
+from .review import StaleCandidate, pin
 from .rules import Invalid, require, reversible
 from .sleigh import inspect, program_hashes
 
@@ -95,6 +96,11 @@ def diagnose(home, repair=False):
                 set(item.get("plan", {}).get("files", [])) <= set(cfg["files"]), "Unexpected task scope")
         if not busy and (item["status"] == "working" or state.get("offers", {}).get(item["id"], {}).get("checking")):
             issues.append("Inspect interrupted work on " + item["id"])
+        if item["status"] in ("review", "verified") and item.get("source"):
+            try:
+                pin(copy, item)
+            except (Invalid, StaleCandidate) as exc:
+                issues.append(item["id"] + " requires a fresh candidate. " + str(exc))
         if item.get("merged_commit"):
             copy.git("merge-base", "--is-ancestor", item["merged_commit"], copy.base)
         tasks.append(board.view(state, item, now))

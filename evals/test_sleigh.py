@@ -55,10 +55,10 @@ class SleighTest(unittest.TestCase):
         self.options = ["sleigh-ride", self.source, "--home", self.home,
                         "--agents", self.planner, self.author, reviewer]
 
-    def cli(self, *args, error=False):
+    def cli(self, *args, error=False, code=None):
         result = subprocess.run([sys.executable, "-B", "-m", "runtime", *args],
                                 text=True, capture_output=True, timeout=60)
-        self.assertEqual(result.returncode, int(error), result.stdout + result.stderr)
+        self.assertEqual(result.returncode, int(error) if code is None else code, result.stdout + result.stderr)
         if args[0] == "run":
             if error:
                 return json.loads(result.stderr)
@@ -304,3 +304,34 @@ class SleighTest(unittest.TestCase):
         self.assertEqual(item["decision"]["blockers"], ["approval:merge"])
         self.assertEqual(self.owner("grants")[0]["actions"], ["work"])
         self.assertEqual((self.source / "index.html").read_text(), PAGE)
+
+    def test_clarification_overrides_a_well_formed_but_wrong_title(self):
+        planner = Path(self.planner)
+        planner.write_text(planner.read_text().replace('task["title"] == "Improve the guide"',
+                                                        '"Hlepp" in task["title"]'))
+        self.setup_home("--allow-work", "copy", "1")
+        self.wishes.write_text('- Replace "Hlepp" with "Help"\n')
+        self.cli("run", self.profile, "--execute")
+        item = self.owner("list")["tasks"][0]
+        self.assertEqual(item["status"], "needs_answer")
+        with self.wishes.open("a") as out:
+            out.write(item["id"] + "/" + str(item["question_version"]) + " | " + WISH[2:] + "\n")
+        self.cli("run", self.profile, "--execute")
+        self.assertEqual(self.owner("list")["tasks"][0]["status"], "verified")
+
+    def test_diagnostics_detect_stale_review_after_both_branches_move(self):
+        self.setup_home("--allow-work", "copy", "1")
+        self.wishes.write_text(WISH)
+        self.cli("run", self.profile, "--execute", "--steps", "2", code=2)
+        item = self.owner("list")["tasks"][0]
+        self.assertEqual(item["status"], "review")
+        history = self.owner("history")
+        self.git("-c", "user.name=Demo", "-c", "user.email=demo", "-c", "commit.gpgSign=false",
+                 "commit", "--allow-empty", "-qm", "Next revision")
+        subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "fetch", "--update-head-ok",
+                        str(self.source), "main:main"], cwd=self.home / "checkout",
+                       check=True, capture_output=True)
+        result = self.cli("elf-check", self.home, error=True)
+        self.assertIn(item["id"], result["issues"][0])
+        self.assertIn("Base changed", result["issues"][0])
+        self.assertEqual(self.owner("history"), history)

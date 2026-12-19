@@ -19,9 +19,11 @@ def correction(title):
 
 
 def requested(issue):
-    edit = correction(issue["title"])
-    answers = issue.get("answers", [])
-    return edit or (correction(answers[-1]["answer"]) if answers else None)
+    for answer in reversed(issue.get("answers", [])):
+        edit = correction(answer["answer"])
+        if edit:
+            return edit
+    return correction(issue["title"])
 
 
 def check(data):
