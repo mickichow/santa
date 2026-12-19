@@ -11,7 +11,7 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 
-from . import agent, copy_proof, static_host
+from . import agent, app_host, copy_proof, static_host
 from .candidate import Candidate
 from .rules import Invalid, LOW, require
 
@@ -58,7 +58,7 @@ def discover(args, source, found):
     args.file = settings["files"]
 
 
-def configure(args, cfg, home, source, snapshot, grants):
+def configure(args, cfg, home, source, snapshot, grants, found):
     from .sleigh import within
     require(args.autopilot.isascii() and args.autopilot.isdigit() and 1 <= int(args.autopilot) <= 8760,
             "Choose 1 to 8760 hours for Autopilot")
@@ -76,6 +76,8 @@ def configure(args, cfg, home, source, snapshot, grants):
         require(all(not within(p.resolve(), source.repo) and not within(p.resolve(), home) for p in files),
                 "Keep login registration outside the project and workspace")
         policy.update(login=str(login_path(home)), registration=registration(files))
+    if args.app_image:
+        return policy | app_host.configure(args, cfg, home, source, found)
     if args.kit:
         require(not args.site and args.environment != "sandbox", "Choose an explicit host kit environment")
         require(not os.path.samefile(cfg["driver"], cfg["live_probe"]), "Use a separate live probe")
@@ -105,6 +107,8 @@ def configure(args, cfg, home, source, snapshot, grants):
 
 
 def scripts(policy):
+    if policy and "app" in policy:
+        return app_host.scripts(policy["app"])
     if not policy or "site" not in policy:
         return {}
     return {key: static_host.launcher(policy["site"], key == "live_probe") for key in ("driver", "live_probe")}
@@ -135,6 +139,8 @@ def rehearse(record, source):
     from .sleigh import git
     policy = record["autopilot"]
     cfg = record["profile"]
+    if "app" in policy:
+        return app_host.install(policy, cfg, source, record["programs"])
     if policy["mode"] == "kit":
         binding = dict(project=source.project, branch=source.branch, environment=cfg["environment"],
                        revision=source.base, nonce=secrets.token_hex(16))
@@ -196,6 +202,11 @@ def receipt(home, record):
     require(report["revision"] == record["revision"] and report["isolated"] is True
             and report["results"] == dict.fromkeys(REPORT, "pass"), "Rehearsal proof missing or incomplete")
     policy = record["autopilot"]
+    if "app" in policy:
+        require(report["tests"] == policy["app"]["tests"] and report["baseline"] == report["restored"]
+                and re.fullmatch("[a-f0-9]{64}", report["baseline"]) and report["trial"] != report["baseline"],
+                "Missing application restoration evidence")
+        return report["results"]
     if policy["mode"] == "kit":
         require(report["tests"] == policy["tests"] and all(report[key] == record["profile"][key]
                 for key in ("project", "branch", "environment")), "Host rehearsal target changed")
@@ -299,7 +310,6 @@ def lineage(state, original, copy):
 
 
 def readback(policy, copy, tasks, network=False):
-    target = policy["site"]
     head = copy.base
     for item in tasks:
         if item.get("merged_commit") == head:
@@ -308,6 +318,14 @@ def readback(policy, copy, tasks, network=False):
             elif item["status"] == "rolled_back":
                 head = item["restored_commit"]
             break
+    if "app" in policy:
+        app = policy["app"]
+        require(app_host.active(app, copy) == head, "Application host drift")
+        if network:
+            require(app["url"] and app_host.observe(app, copy, head)["proof"] == "pass",
+                    "Application endpoints differ from expected release")
+        return head
+    target = policy["site"]
     local = static_host.local(target["file"])
     require(local == static_host.artifact(copy, target, head), "Published file differs from expected revision")
     if network:

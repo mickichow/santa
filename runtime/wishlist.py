@@ -102,8 +102,10 @@ def write_status(board, tasks, status, *, markdown=False):
         manifest = board.parent / "sleigh.json"
         if manifest.is_file():
             policy = json.loads(manifest.read_text()).get("autopilot", {})
-            if policy.get("mode") == "stage":
+            if policy.get("mode") == "stage" or policy.get("destination") == "private staging":
                 scope = "Private staging only. No public release. "
+            elif policy.get("mode") == "application":
+                scope = "Application host. Private Git branch only. "
             elif policy.get("mode") == "site":
                 scope = "Static site. Private Git branch only. "
         # Indented code keeps wish text, URLs and answers inert in Markdown viewers.

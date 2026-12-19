@@ -53,6 +53,8 @@ The optional background process polls every five seconds and stops after 100 rol
 
 ## Adapt to an application
 
+For a deterministic Python, Node or PHP app, [generate the five programs](application-hosting.md) with `--app-image`. The manual options below cover other applications.
+
 - Use `--file` once per approved existing path, up to 32 files and 256 KiB combined. The default suggests README.md or a document from the preview. Use `--rules` to pass reviewed constraints to planning.
 - Use `--check` and `--probe` together for multiple paths or application code. Provide absolute paths to a trusted [Workshop check](workshop.md#agent-and-check-contracts) and [independent probe](check-it-twice.md#test-adapter-contract). Run these against synthetic data in isolation. Never automatically execute programs from the project.
 - Use `--codex` and optional `--model` or `--agents PLANNER AUTHOR REVIEWER` for external programs following the [agent contracts](wish-list.md#set-up-once). Set `--requester` to the authenticated requester's ID.
@@ -67,7 +69,8 @@ Choose **one** destination. Preview first. Review the project rules, paths, bran
 | --- | --- | --- |
 | Private staging | `--autopilot 24` | Private Git branch and local stage file only |
 | Dedicated static page | `--autopilot 24 --environment preview --site "$file" "$url"` | Private Git branch and exactly one existing hosted file |
-| Application | `--autopilot 24 --environment preview` with a matching owner kit | The targets enforced by the approved host programs |
+| Generated application | `--autopilot 24 --app-image "$image"` | Private staging by default. Add an explicit environment and `--app-host` for an existing release directory |
+| Custom application | `--autopilot 24 --environment preview` with a matching owner kit | The targets enforced by the approved host programs |
 
 For example, try a day of local staging on an existing checkout.
 
@@ -80,7 +83,7 @@ Append `- Replace "Hlep" with "Help"` to WISHLIST.md. For the built-in path choo
 
 ### Dress Rehearsal
 
-For built-in targets, setup derives a trial edit from the committed document. It checks that edit, builds and advances a disposable Git branch, switches a temporary file, verifies the changed fingerprint and restores the original bytes. For a hosted page it also checks the real baseline by reading the URL. No trial edit reaches the website. The private rehearsal.json records the evidence. A failed trial stops setup. The first actual wish exercises the configured agents.
+For documents and static pages, setup derives a trial edit from the committed document. It checks that edit, builds and advances a disposable Git branch, switches a temporary file, verifies the changed fingerprint and restores the original bytes. For a hosted page it also checks the real baseline by reading the URL. No trial edit reaches the website. The private rehearsal.json records the evidence. A failed trial stops setup. The first actual wish exercises the configured agents.
 
 ### Static hosting
 

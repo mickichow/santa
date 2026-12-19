@@ -64,6 +64,8 @@ def managed(home):
         require(policy["runtime"] == autopilot.runtime_digest(), "Autopilot runtime changed. Review setup")
         if policy.get("rehearsal"):
             programs["rehearse"] = policy["rehearsal"]
+        if policy.get("app"):
+            programs["docker"] = policy["app"]["docker"]
     require(program_hashes(programs, original) == record["programs"],
             "A trusted program changed. Review it before setting up a new home")
     copy = Candidate(cfg["repo"], cfg["project"], cfg["branch"])
@@ -138,7 +140,8 @@ def diagnose(home, repair=False, live=False, installing=False):
             merges[task["id"]] = f'{task["decision"]["risk"]} risk, {undo}. Affected files include ' + ", ".join(plan["files"])
     record = json.loads((home / "sleigh.json").read_text())
     policy = record.get("autopilot")
-    require(not live or policy and policy["mode"] == "site", "Use --live with a configured static site")
+    require(not live or policy and (policy["mode"] == "site" or policy.get("app", {}).get("url")),
+            "Use --live with a configured site or application host")
     details = {}
     if policy:
         details = dict(mode=policy["mode"], remaining=autopilot.remaining(home, policy),
@@ -154,7 +157,10 @@ def diagnose(home, repair=False, live=False, installing=False):
             issues.append("Autopilot action limit reached")
         if state.get("correction"):
             issues.append("Inspect the rollback and authorize correction separately")
-        if "site" in policy and not state.get("delivery"):
+        if "app" in policy:
+            details.update(destination=policy["destination"], entry=policy["app"]["entry"],
+                           routes=policy["app"]["routes"])
+        if ("site" in policy or "app" in policy) and not state.get("delivery"):
             details["serving"] = autopilot.readback(policy, copy, tasks, network=live)
             details["http"] = "passed" if live else "not_checked"
         if state.get("delivery"):
@@ -162,7 +168,7 @@ def diagnose(home, repair=False, live=False, installing=False):
             if live:
                 issues.append("Wait for the delivery reservation to clear")
     statuses = {t["id"]: t["status"] for t in tasks}
-    if details.get("mode") == "stage":
+    if details.get("mode") == "stage" or details.get("destination") == "private staging":
         statuses = {key: "staged" if value == "live" else value for key, value in statuses.items()}
     return dict(status="blocked" if issues else "ready", issues=issues, repaired=repaired,
                 project=cfg["project"], branch=cfg["branch"], revision=copy.base, running=busy,
@@ -171,7 +177,8 @@ def diagnose(home, repair=False, live=False, installing=False):
                 attention={t["id"]: wishlist.describe(t) for t in tasks if t["decision"]["blockers"]
                            or t["status"] in ("failed", "needs_answer", "rolled_back") or t.get("review_hold")},
                 delivery="configured" if "driver" in cfg else "disabled", autopilot=details or None,
-                external_services="static_page_checked" if details.get("http") == "passed" else "not_checked")
+                external_services=(("application_checked" if "app" in policy else "static_page_checked")
+                                   if details.get("http") == "passed" else "not_checked"))
 
 
 def start(home):

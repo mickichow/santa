@@ -76,7 +76,7 @@ Append a line to the private **WISHLIST.md** and follow **STATUS.md**. Santa sup
 
 The default watcher stops at independent review. For hands-off edits, preview `python3 -m runtime sleigh-ride "$project" --autopilot 24`. After approval, **Dress Rehearsal** tests a change and restores a disposable copy. **Autopilot** then processes approved wishes for up to 24 hours or 100 actions. The default destination is private staging.
 
-A dedicated static HTML site can use the built-in release and rollback tools. Applications need a trusted host integration. [Choose a target](docs/sleigh-ride.md#autopilot) before granting delivery access. Installing the skill alone starts nothing.
+A dedicated static HTML site can use the built-in release and rollback tools. For supported Python, Node and PHP apps, Sleigh Ride can [generate and rehearse a hosting integration](docs/application-hosting.md) using a local Docker image. Start in private staging or connect an existing release directory. [Choose a target](docs/sleigh-ride.md#autopilot) before granting delivery access. Installing the skill alone starts nothing.
 
 ## Run the whole wish list
 
